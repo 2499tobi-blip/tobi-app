@@ -11,6 +11,8 @@ services:
         sync: false
       - key: TOBI_ENABLE_LOCAL_TOOLS
         value: "false"
+      - key: TOBI_ENABLE_FILE_TOOLS
+        value: "true"
       - key: TOBI_CHAT_PROVIDER
         value: groq
       - key: GROQ_API_KEY

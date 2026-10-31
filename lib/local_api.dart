@@ -191,6 +191,48 @@ class LocalApiClient extends ChangeNotifier {
     return decoded;
   }
 
+  Future<http.Response> uploadFile(
+    String path, {
+    required String filename,
+    required Uint8List bytes,
+    Map<String, String> fields = const {},
+  }) async {
+    final token = await ensureAccessToken();
+    final request = http.MultipartRequest('POST', Uri.parse('$_baseUrl$path'))
+      ..headers['accept'] = '*/*'
+      ..headers['authorization'] = '******'
+      ..fields.addAll(fields)
+      ..files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+    request.headers['authorization'] = 'Bearer $token';
+    final response = await http.Response.fromStream(await _http.send(request));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        throw LocalApiException(
+          'invalid-response',
+          'أعاد خادم Tobi استجابة غير مفهومة.',
+          statusCode: response.statusCode,
+        );
+      }
+      final detail = decoded is Map<String, dynamic> ? decoded['detail'] : null;
+      final message = detail is String
+          ? detail
+          : detail is Map<String, dynamic> && detail['message'] is String
+              ? detail['message'] as String
+              : 'تعذر معالجة الملف على خادم Tobi.';
+      throw LocalApiException(
+        _codeForStatus(response.statusCode),
+        message,
+        statusCode: response.statusCode,
+      );
+    }
+    return response;
+  }
+
   Future<String> _saveSession(Map<String, dynamic> data) async {
     final token = data['access_token'] as String? ?? data['token'] as String?;
     final userData = data['user'] is Map<String, dynamic>

@@ -352,7 +352,9 @@ def test_configured_cors_preflight(monkeypatch: pytest.MonkeyPatch, tmp_path) ->
 def test_hosted_app_disables_local_tool_routes() -> None:
     from dataclasses import replace
 
-    hosted_app = main_module.create_app(replace(settings, enable_local_tools=False))
+    hosted_app = main_module.create_app(
+        replace(settings, enable_local_tools=False, enable_file_tools=False)
+    )
     paths = set(hosted_app.openapi()["paths"])
 
     assert "/auth/register" in paths
@@ -361,6 +363,119 @@ def test_hosted_app_disables_local_tool_routes() -> None:
     assert "/video/trim" not in paths
     assert "/pdf/upload" not in paths
     assert "/audio/transcribe" not in paths
+
+
+def test_hosted_file_routes_and_shared_video_router_are_registered_once() -> None:
+    from dataclasses import replace
+
+    hosted_app = main_module.create_app(
+        replace(settings, enable_local_tools=False, enable_file_tools=True)
+    )
+    paths = set(hosted_app.openapi()["paths"])
+
+    assert "/images/transform" in paths
+    assert "/documents/read" in paths
+    assert "/documents/ask" in paths
+    assert "/documents/edit" in paths
+
+
+def test_combined_local_and_file_routes_register_video_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from fastapi import FastAPI
+    from local_backend.app.routes import video
+
+    included_video_routers = []
+    include_router = FastAPI.include_router
+
+    def record_video_router(self, router, *args, **kwargs):
+        if router is video.router:
+            included_video_routers.append(router)
+        return include_router(self, router, *args, **kwargs)
+
+    monkeypatch.setattr(FastAPI, "include_router", record_video_router)
+    combined_app = main_module.create_app(
+        replace(settings, enable_local_tools=True, enable_file_tools=True)
+    )
+
+    assert included_video_routers == [video.router]
+    assert "/documents/edit" in combined_app.openapi()["paths"]
+
+
+def test_image_transform_route_returns_processed_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from PIL import Image
+    from local_backend.app.routes import images
+
+    image_data = io.BytesIO()
+    Image.new("RGB", (4, 4), color="red").save(image_data, format="PNG")
+    app = main_module.create_app(
+        replace(settings, enable_local_tools=False, enable_file_tools=True)
+    )
+    app.dependency_overrides[images.current_user] = lambda: {"uid": "test-user"}
+
+    response = TestClient(app).post(
+        "/images/transform",
+        data={
+            "operation": "resize",
+            "width": "2",
+            "height": "3",
+            "output_format": "PNG",
+        },
+        files={"file": ("sample.png", image_data.getvalue(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    output = Image.open(io.BytesIO(response.content))
+    assert output.size == (2, 3)
+
+
+def test_document_routes_read_and_edit_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from local_backend.app.routes import documents
+
+    async def fake_generate_document_text(
+        instruction: str, text: str, *, editing: bool
+    ) -> str:
+        assert instruction == "shorten"
+        assert text == "original text"
+        assert editing is True
+        return "shortened text"
+
+    monkeypatch.setattr(
+        documents, "generate_document_text", fake_generate_document_text
+    )
+    app = main_module.create_app(
+        replace(settings, enable_local_tools=False, enable_file_tools=True)
+    )
+    app.dependency_overrides[documents.current_user] = lambda: {
+        "uid": "test-user"
+    }
+    client = TestClient(app)
+    upload = {"file": ("notes.txt", b"original text", "text/plain")}
+
+    read_response = client.post("/documents/read", files=upload)
+    edit_response = client.post(
+        "/documents/edit",
+        files=upload,
+        data={"instruction": "shorten"},
+    )
+
+    assert read_response.status_code == 200
+    assert read_response.json()["text"] == "original text"
+    assert edit_response.status_code == 200
+    assert edit_response.content == b"shortened text"
+    assert 'filename="notes_edited.txt"' in edit_response.headers[
+        "content-disposition"
+    ]
 
 
 def test_local_tool_routes_remain_enabled_when_configured() -> None:

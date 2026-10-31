@@ -28,6 +28,19 @@ void main() {
     expect(find.text('تسجيل الخروج'), findsNothing);
   });
 
+  testWidgets('guest can open file tools', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: TobiHomeScreen(enable3D: false)),
+    );
+
+    await tester.tap(find.byTooltip('أدوات الملفات'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('أدوات الملفات'), findsOneWidget);
+    expect(find.text('اختيار ملف'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('guest displays the reply returned by ChatService',
       (WidgetTester tester) async {
     await tester.pumpWidget(

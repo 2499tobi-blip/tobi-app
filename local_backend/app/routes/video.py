@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from ..config import settings
+from ..auth import current_user
 from ..validation import read_upload
 
 router = APIRouter(prefix="/video", tags=["video"])
@@ -70,6 +71,7 @@ async def _video_operation(
 async def trim(
     file: UploadFile = File(...), start: float = Form(..., ge=0),
     duration: float = Form(..., gt=0, le=3600),
+    _user: dict[str, Any] = Depends(current_user),
 ) -> Response:
     return await _video_operation(
         file, "trim", ["-ss", str(start), "-t", str(duration), "-c:v", "libx264",
@@ -78,7 +80,11 @@ async def trim(
 
 
 @router.post("/compress")
-async def compress(file: UploadFile = File(...), crf: int = Form(default=28, ge=18, le=40)) -> Response:
+async def compress(
+    file: UploadFile = File(...),
+    crf: int = Form(default=28, ge=18, le=40),
+    _user: dict[str, Any] = Depends(current_user),
+) -> Response:
     return await _video_operation(
         file, "compress", ["-c:v", "libx264", "-crf", str(crf), "-preset", "medium",
                            "-c:a", "aac", "-movflags", "+faststart"], "mp4"
@@ -86,13 +92,17 @@ async def compress(file: UploadFile = File(...), crf: int = Form(default=28, ge=
 
 
 @router.post("/extract-audio")
-async def extract_audio(file: UploadFile = File(...)) -> Response:
+async def extract_audio(
+    file: UploadFile = File(...),
+    _user: dict[str, Any] = Depends(current_user),
+) -> Response:
     return await _video_operation(file, "extract audio", ["-vn", "-c:a", "libmp3lame"], "mp3")
 
 
 @router.post("/extract-frames")
 async def extract_frames(
     file: UploadFile = File(...), interval_seconds: float = Form(default=1, gt=0, le=3600),
+    _user: dict[str, Any] = Depends(current_user),
 ) -> Response:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="frames-", dir=settings.data_dir) as folder:
@@ -111,7 +121,10 @@ async def extract_frames(
 
 
 @router.post("/concat")
-async def concat(files: list[UploadFile] = File(...)) -> Response:
+async def concat(
+    files: list[UploadFile] = File(...),
+    _user: dict[str, Any] = Depends(current_user),
+) -> Response:
     if not 2 <= len(files) <= 10:
         raise HTTPException(status_code=422, detail="Provide between 2 and 10 video files")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -133,7 +146,10 @@ async def concat(files: list[UploadFile] = File(...)) -> Response:
 
 
 @router.post("/probe")
-async def probe(file: UploadFile = File(...)) -> dict[str, Any]:
+async def probe(
+    file: UploadFile = File(...),
+    _user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="probe-", dir=settings.data_dir) as folder:
         path = await _save_upload(file, Path(folder))

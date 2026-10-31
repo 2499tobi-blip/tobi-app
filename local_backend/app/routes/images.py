@@ -7,15 +7,18 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import Depends
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..auth import current_user
 from ..validation import read_upload
 
 router = APIRouter(prefix="/images", tags=["images"])
-_IMAGE_TYPES = {"jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"}
+utility_router = APIRouter(prefix="/images", tags=["images"])
+_IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 _MAX_IMAGE_PIXELS = 40_000_000
 
 
@@ -32,9 +35,10 @@ def _open_image(data: bytes) -> Image.Image:
         raise HTTPException(status_code=422, detail="Image could not be decoded") from exc
 
 
-@router.post("/transform")
+@utility_router.post("/transform")
 async def transform_image(
     file: UploadFile = File(...),
+    _user: dict[str, Any] = Depends(current_user),
     operation: Literal["resize", "crop", "convert"] = Form(...),
     width: int | None = Form(default=None, ge=1, le=8192),
     height: int | None = Form(default=None, ge=1, le=8192),
@@ -69,8 +73,11 @@ async def transform_image(
     return Response(output.getvalue(), media_type=mime)
 
 
-@router.post("/remove-background")
-async def remove_background(file: UploadFile = File(...)) -> Response:
+@utility_router.post("/remove-background")
+async def remove_background(
+    file: UploadFile = File(...),
+    _user: dict[str, Any] = Depends(current_user),
+) -> Response:
     data, _ = await read_upload(file, allowed_extensions=_IMAGE_TYPES, max_bytes=settings.max_image_bytes)
     _open_image(data)
     if settings.rembg_model_path is None or not settings.rembg_model_path.is_file():

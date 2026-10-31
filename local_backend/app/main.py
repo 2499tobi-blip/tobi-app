@@ -36,13 +36,23 @@ def create_app(config: Settings = settings) -> FastAPI:
 
     application.include_router(auth.router)
     application.include_router(chat.router)
-    if config.enable_local_tools:
-        from .routes import audio, images, pdf, video
+    if config.enable_file_tools:
+        from .routes import documents, images
 
+        application.include_router(images.utility_router)
+        application.include_router(documents.router)
+    if config.enable_local_tools:
+        from .routes import audio, images, pdf
+
+        if not config.enable_file_tools:
+            application.include_router(images.utility_router)
         application.include_router(images.router)
-        application.include_router(video.router)
         application.include_router(pdf.router)
         application.include_router(audio.router)
+    if config.enable_file_tools or config.enable_local_tools:
+        from .routes import video
+
+        application.include_router(video.router)
 
     @application.get("/health")
     def health() -> dict[str, str]:

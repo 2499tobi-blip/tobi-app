@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import 'chat/chat_store.dart';
+import 'file_tools.dart';
 import 'local_api.dart';
 
 Future<void> main() async {
@@ -210,8 +211,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
       }
     } catch (_) {
       if (mounted) {
-        _showMessage(
-            'تعذر الاتصال بخادم Tobi. تحقق من عنوانه وحاول مجدداً.');
+        _showMessage('تعذر الاتصال بخادم Tobi. تحقق من عنوانه وحاول مجدداً.');
       }
     } finally {
       if (mounted) setState(() => _savingMessage = false);
@@ -644,6 +644,18 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'أدوات الملفات',
+                    onPressed: _savingMessage
+                        ? null
+                        : () => Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const FileToolsScreen(),
+                              ),
+                            ),
+                    icon: const Icon(Icons.attach_file_rounded),
+                  ),
+                  const SizedBox(width: 4),
                   IconButton.filled(
                     tooltip: 'إرسال',
                     onPressed: _savingMessage ? null : _sendMessage,
@@ -927,8 +939,7 @@ class _SignInScreenState extends State<SignInScreen> {
       }
     } catch (_) {
       if (mounted) {
-        setState(
-            () => _error = 'تعذر الاتصال بخادم Tobi. تحقق من عنوانه.');
+        setState(() => _error = 'تعذر الاتصال بخادم Tobi. تحقق من عنوانه.');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -956,8 +967,7 @@ class _SignInScreenState extends State<SignInScreen> {
       }
     } catch (_) {
       if (mounted) {
-        setState(
-            () => _error = 'تعذر الاتصال بخادم Tobi. تحقق من عنوانه.');
+        setState(() => _error = 'تعذر الاتصال بخادم Tobi. تحقق من عنوانه.');
       }
     } finally {
       if (mounted) setState(() => _resetBusy = false);

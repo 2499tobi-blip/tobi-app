@@ -61,6 +61,7 @@ class Settings:
     max_pdf_bytes: int
     cors_allow_origins: tuple[str, ...]
     enable_local_tools: bool
+    enable_file_tools: bool
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -83,10 +84,13 @@ class Settings:
                 "Replace [YOUR-PASSWORD] in DATABASE_URL with the Supabase database password"
             )
         enable_local_tools = _env_bool("TOBI_ENABLE_LOCAL_TOOLS", True)
+        enable_file_tools = _env_bool("TOBI_ENABLE_FILE_TOOLS", False)
         if not enable_local_tools and not database_url:
             raise ValueError(
                 "DATABASE_URL is required when TOBI_ENABLE_LOCAL_TOOLS is false"
             )
+        if enable_file_tools and not database_url:
+            raise ValueError("DATABASE_URL is required when TOBI_ENABLE_FILE_TOOLS is true")
         whisper_path = os.getenv("FASTER_WHISPER_MODEL_PATH")
         rembg_path = os.getenv("REMBG_MODEL_PATH")
         chat_provider = os.getenv("TOBI_CHAT_PROVIDER", "groq").strip().lower()
@@ -124,6 +128,7 @@ class Settings:
                 if item.strip()
             ),
             enable_local_tools=enable_local_tools,
+            enable_file_tools=enable_file_tools,
         )
 
 

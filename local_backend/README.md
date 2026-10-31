@@ -76,6 +76,7 @@ media workspaces live. Defaults to `~/.local/share/tobi-local-backend`.
 | `REMBG_MODEL_PATH` | unset (background removal disabled) |
 | `CORS_ALLOW_ORIGINS` | unset (CORS disabled) |
 | `TOBI_ENABLE_LOCAL_TOOLS` | `true` |
+| `TOBI_ENABLE_FILE_TOOLS` | `false` |
 
 To use local Ollama for chat instead, set `TOBI_CHAT_PROVIDER=ollama` in `.env`. Ollama and
 ComfyUI URLs are restricted to loopback addresses. To access the
@@ -96,12 +97,18 @@ in Render. Also set `GROQ_API_KEY` in Render; for Flutter Web, set
 `CORS_ALLOW_ORIGINS` to the exact hosted app origin. Never put either secret in
 Flutter or commit them.
 
-The Blueprint uses Render's **Free** plan and disables local media/PDF routes.
+The Blueprint uses Render's **Free** plan, enables the cloud file tools, and
+disables the local-only ComfyUI, audio, and PDF indexing routes.
 Without `DATABASE_URL`, the backend falls back to local SQLite, which is not
 persistent on Render Free. Render Free services sleep after inactivity, and a
 first request after sleep can take about a minute. Supabase Free has database
 size and inactivity limits; check the current dashboard for details. The
 Supabase database starts empty; local SQLite accounts/chats are not migrated.
+Image, video, and document uploads are processed for the request and are not
+stored afterward. Document questions and editing send extracted document text
+to Groq. Edited DOCX/XLSX/PPTX files are rebuilt with basic text content rather
+than preserving original layout; edited PDFs are returned as TXT. Video
+processing can be constrained by Render Free's CPU and memory limits.
 
 Build the Flutter app with the deployed HTTPS service URL; for example:
 
@@ -160,6 +167,11 @@ a device by sending a stable client-generated `device_id`.
   `POST /video/concat` accepts 2–10 multipart files named `files`, all with
   matching extensions, returns MP4. `POST /video/probe` accepts `file`, returns
   ffprobe JSON. These routes require local `ffmpeg`/`ffprobe`.
+* When `TOBI_ENABLE_FILE_TOOLS=true`, `POST /documents/read` accepts multipart
+  `file` and returns extracted text; `/documents/ask` also accepts `question`,
+  while `/documents/edit` accepts `instruction` and returns a downloadable
+  edited file. Supported extensions are PDF, DOCX, TXT, MD, CSV, XLSX, and
+  PPTX. PDF files require an extractable text layer; OCR is not provided.
 * `POST /pdf/upload` multipart `file` (PDF) returns `{"document_id":"…","chunks":2,"pages":3}`.
   `POST /pdf/ask` accepts `{"question":"…","document_id":"…"}` (document_id
   optional to search all of the current identity's indexed PDFs), returns
@@ -169,9 +181,9 @@ a device by sending a stable client-generated `device_id`.
   `{"text":"…","language":"…","duration":12.3}` with local faster-whisper.
 
 Uploads are restricted by extension and size: images 8 MiB, audio 25 MiB, video
-50 MiB, PDF 15 MiB. Image processing also limits decoded dimensions; PDF
-extraction/indexing limits pages/chunks. Do not expose this service directly to
-untrusted networks.
+50 MiB, and documents 15 MiB. Image processing also limits decoded dimensions;
+PDF extraction/indexing limits pages/chunks. Do not expose this service directly
+to untrusted networks.
 
 ## Checks
 
