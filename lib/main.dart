@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import 'chat/chat_store.dart';
 import 'file_tools.dart';
 import 'local_api.dart';
+import 'tobi_character.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -80,12 +80,12 @@ class TobiHomeScreen extends StatefulWidget {
   const TobiHomeScreen({
     super.key,
     this.user,
-    this.enable3D = true,
+    this.showCharacter = true,
     this.chatService = const LocalChatService(),
   });
 
   final LocalUser? user;
-  final bool enable3D;
+  final bool showCharacter;
   final ChatService chatService;
 
   @override
@@ -430,7 +430,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     ),
                   ),
                   child: Container(
-                    constraints: BoxConstraints(minHeight: compact ? 410 : 300),
+                    constraints: BoxConstraints(minHeight: compact ? 590 : 400),
                     padding: EdgeInsets.symmetric(
                       horizontal: compact ? 22 : 34,
                       vertical: compact ? 20 : 16,
@@ -473,9 +473,10 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               SizedBox(
-                                height: 218,
+                                height: 350,
                                 child:
-                                    _AssistantVisual(enable3D: widget.enable3D),
+                                    _AssistantVisual(
+                                        showCharacter: widget.showCharacter),
                               ),
                               const SizedBox(height: 8),
                               Align(
@@ -489,10 +490,11 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                             children: [
                               Expanded(child: text),
                               SizedBox(
-                                width: 330,
-                                height: 276,
+                                width: 350,
+                                height: 370,
                                 child:
-                                    _AssistantVisual(enable3D: widget.enable3D),
+                                    _AssistantVisual(
+                                        showCharacter: widget.showCharacter),
                               ),
                             ],
                           ),
@@ -685,22 +687,22 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 }
 
-class _AnimatedAssistantModel extends StatefulWidget {
-  const _AnimatedAssistantModel();
+class _AnimatedTobiCharacter extends StatefulWidget {
+  const _AnimatedTobiCharacter();
 
   @override
-  State<_AnimatedAssistantModel> createState() =>
-      _AnimatedAssistantModelState();
+  State<_AnimatedTobiCharacter> createState() =>
+      _AnimatedTobiCharacterState();
 }
 
 class _AssistantVisual extends StatelessWidget {
-  const _AssistantVisual({required this.enable3D});
+  const _AssistantVisual({required this.showCharacter});
 
-  final bool enable3D;
+  final bool showCharacter;
 
   @override
   Widget build(BuildContext context) {
-    if (enable3D) return const _AnimatedAssistantModel();
+    if (showCharacter) return const _AnimatedTobiCharacter();
     return const Center(
       child: Icon(
         Icons.smart_toy_outlined,
@@ -711,7 +713,7 @@ class _AssistantVisual extends StatelessWidget {
   }
 }
 
-class _AnimatedAssistantModelState extends State<_AnimatedAssistantModel>
+class _AnimatedTobiCharacterState extends State<_AnimatedTobiCharacter>
     with SingleTickerProviderStateMixin {
   late final AnimationController _floatController;
   late final Animation<double> _floatOffset;
@@ -758,20 +760,7 @@ class _AnimatedAssistantModelState extends State<_AnimatedAssistantModel>
           ),
           AnimatedBuilder(
             animation: _floatOffset,
-            child: const ModelViewer(
-              src: 'assets/3d/robot_expressive.glb',
-              alt: 'رفيق Tobi الآلي ثلاثي الأبعاد',
-              backgroundColor: Colors.transparent,
-              cameraControls: true,
-              disableZoom: true,
-              disablePan: true,
-              autoRotate: true,
-              autoRotateDelay: 0,
-              autoPlay: true,
-              loading: Loading.eager,
-              shadowIntensity: 0.65,
-              interactionPrompt: InteractionPrompt.none,
-            ),
+            child: const TobiCharacterIllustration(),
             builder: (context, child) => Transform.translate(
               offset: Offset(0, _floatOffset.value),
               child: child,

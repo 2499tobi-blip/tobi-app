@@ -11,12 +11,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tobi/chat/chat_store.dart';
 import 'package:tobi/local_api.dart';
 import 'package:tobi/main.dart';
+import 'package:tobi/tobi_character.dart';
 
 void main() {
+  testWidgets('home screen shows the original Tobi character',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: TobiHomeScreen()),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(TobiCharacterIllustration), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('توبي، شخصية أنمي أصلية كاملة بقناع ورداء كحلي'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('guest can open chat without an account',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: TobiHomeScreen(enable3D: false)),
+      const MaterialApp(home: TobiHomeScreen(showCharacter: false)),
     );
 
     expect(find.text('أهلاً، أنا توبي'), findsOneWidget);
@@ -30,7 +46,7 @@ void main() {
 
   testWidgets('guest can open file tools', (WidgetTester tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: TobiHomeScreen(enable3D: false)),
+      const MaterialApp(home: TobiHomeScreen(showCharacter: false)),
     );
 
     await tester.tap(find.byTooltip('أدوات الملفات'));
@@ -46,7 +62,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: TobiHomeScreen(
-          enable3D: false,
+          showCharacter: false,
           chatService: _FakeChatService(),
         ),
       ),
@@ -66,7 +82,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: TobiHomeScreen(
-          enable3D: false,
+          showCharacter: false,
           chatService: _UnconfiguredLocalChatService(),
         ),
       ),
@@ -87,7 +103,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: TobiHomeScreen(
-          enable3D: false,
+          showCharacter: false,
           chatService: _UnavailableOllamaChatService(),
         ),
       ),
@@ -110,7 +126,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: TobiHomeScreen(
-          enable3D: false,
+          showCharacter: false,
           chatService: _MissingGroqKeyChatService(),
         ),
       ),
