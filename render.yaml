@@ -2,17 +2,13 @@ services:
   - type: web
     name: tobi-api
     runtime: docker
-    plan: starter
+    plan: free
     rootDir: local_backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    disk:
-      name: tobi-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: LOCAL_BACKEND_DATA_DIR
-        value: /var/data
+      - key: DATABASE_URL
+        sync: false
       - key: TOBI_ENABLE_LOCAL_TOOLS
         value: "false"
       - key: TOBI_CHAT_PROVIDER

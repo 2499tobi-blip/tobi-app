@@ -9,6 +9,5 @@ COPY app ./app
 
 ENV PYTHONUNBUFFERED=1
 ENV TOBI_ENABLE_LOCAL_TOOLS=false
-ENV LOCAL_BACKEND_DATA_DIR=/var/data
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

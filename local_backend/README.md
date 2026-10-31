@@ -3,8 +3,9 @@
 FastAPI service for Groq-powered chat, optional media tools, PDF retrieval, and
 accounts/chat history. Groq receives chat messages and conversation
 history to generate replies; usage follows the limits and billing of your Groq
-account. Accounts, bearer tokens, and chat history are stored in SQLite. For hosted
-deployment, mount durable storage and set `LOCAL_BACKEND_DATA_DIR` to its path.
+account. Accounts, bearer tokens, and chat history use local SQLite by default;
+set `DATABASE_URL` to use PostgreSQL in a hosted deployment. `LOCAL_BACKEND_DATA_DIR`
+controls SQLite storage and temporary media workspaces.
 Ollama remains local and is used by local embeddings and other configured
 features. An explicitly requested current/web search fetches DuckDuckGo's public
 HTML results.
@@ -58,6 +59,7 @@ media workspaces live. Defaults to `~/.local/share/tobi-local-backend`.
 
 | Variable | Default |
 | --- | --- |
+| `DATABASE_URL` | unset (uses local SQLite; set a PostgreSQL URL for hosted storage) |
 | `TOBI_CHAT_PROVIDER` | `groq` |
 | `GROQ_API_KEY` | unset (required for Groq chat) |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` |
@@ -85,14 +87,19 @@ available in this offline service.
 
 ## Hosted chat deployment
 
-The repository includes a Render Blueprint and Dockerfile for a hosted chat and
-account service. It disables media/PDF routes, uses Groq for chat, and mounts a
-persistent disk at `/var/data` for SQLite. Deploy `render.yaml` from the
-repository root, then set `GROQ_API_KEY` in the Render dashboard. For Flutter
-Web, set `CORS_ALLOW_ORIGINS` to the exact origin where the app is hosted.
-Persistent disks and the Render Starter service are paid; back up the mounted
-SQLite data regularly. Do not run multiple service instances against the same
-SQLite database.
+The repository includes a Render Blueprint and Dockerfile for a free hosted
+chat/account service backed by PostgreSQL. Create a Supabase project, copy its
+**Session pooler** connection URL from **Connect**, and set it as `DATABASE_URL`
+in Render. Also set `GROQ_API_KEY` in Render; for Flutter Web, set
+`CORS_ALLOW_ORIGINS` to the exact hosted app origin. Never put either secret in
+Flutter or commit them.
+
+The Blueprint uses Render's **Free** plan and disables local media/PDF routes.
+Without `DATABASE_URL`, the backend falls back to local SQLite, which is not
+persistent on Render Free. Render Free services sleep after inactivity, and a
+first request after sleep can take about a minute. Supabase Free has database
+size and inactivity limits; check the current dashboard for details. The
+Supabase database starts empty; local SQLite accounts/chats are not migrated.
 
 Build the Flutter app with the deployed HTTPS service URL; for example:
 
@@ -102,7 +109,7 @@ flutter build web --release --no-wasm-dry-run `
 ```
 
 Replace the example hostname with the URL assigned by Render. Local development
-continues to use `http://127.0.0.1:8000` by default.
+continues to use `http://127.0.0.1:8000` and SQLite by default.
 
 ## API
 

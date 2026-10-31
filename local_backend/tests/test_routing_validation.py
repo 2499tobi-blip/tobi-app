@@ -348,6 +348,123 @@ def test_local_tool_routes_remain_enabled_when_configured() -> None:
     assert "/audio/transcribe" in paths
 
 
+def test_postgres_connections_translate_placeholders_and_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    captured: dict = {}
+
+    class FakeConnection:
+        def execute(self, query, parameters):
+            captured["query"] = query
+            captured["parameters"] = parameters
+
+        def commit(self):
+            captured["committed"] = True
+
+        def rollback(self):
+            captured["rolled_back"] = True
+
+        def close(self):
+            captured["closed"] = True
+
+    fake_connection = FakeConnection()
+
+    def fake_connect(database_url, *, connect_timeout, row_factory):
+        captured.update(
+            database_url=database_url,
+            connect_timeout=connect_timeout,
+            row_factory=row_factory,
+        )
+        return fake_connection
+
+    monkeypatch.setattr(
+        database,
+        "settings",
+        replace(settings, database_url="postgresql://db.example/test"),
+    )
+    monkeypatch.setattr(database.psycopg, "connect", fake_connect)
+
+    with database.connect() as connection:
+        connection.execute("SELECT id FROM users WHERE id = ?", ("user-id",))
+
+    assert captured["query"] == "SELECT id FROM users WHERE id = %s"
+    assert captured["parameters"] == ("user-id",)
+    assert captured["connect_timeout"] == 10
+    assert captured["row_factory"] is database.dict_row
+    assert captured["committed"] is True
+    assert captured["closed"] is True
+
+
+def test_postgres_initialization_adds_missing_message_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    statements: list[str] = []
+    captured: dict = {}
+
+    class FakeConnection:
+        def execute(self, query, _parameters):
+            statements.append(query)
+
+        def commit(self):
+            captured["committed"] = True
+
+        def close(self):
+            captured["closed"] = True
+
+    fake_connection = FakeConnection()
+    monkeypatch.setattr(
+        database,
+        "settings",
+        replace(settings, database_url="postgresql://db.example/test"),
+    )
+    monkeypatch.setattr(
+        database.psycopg,
+        "connect",
+        lambda *_args, **_kwargs: fake_connection,
+    )
+
+    database.initialize_database()
+
+    assert any("CREATE TABLE IF NOT EXISTS users" in sql for sql in statements)
+    assert any(
+        "ALTER TABLE messages ADD COLUMN IF NOT EXISTS emotion TEXT" in sql
+        for sql in statements
+    )
+    assert all("PRAGMA" not in sql for sql in statements)
+    assert captured == {"committed": True, "closed": True}
+
+
+def test_hosted_database_fails_clearly_without_postgres(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    monkeypatch.setattr(
+        database,
+        "settings",
+        replace(settings, database_url=None, enable_local_tools=False),
+    )
+
+    with pytest.raises(RuntimeError, match="DATABASE_URL is required"):
+        database.connect()
+
+
+def test_hosted_configuration_requires_a_postgres_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from local_backend.app.config import Settings
+
+    monkeypatch.setenv("TOBI_ENABLE_LOCAL_TOOLS", "false")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with pytest.raises(ValueError, match="DATABASE_URL is required"):
+        Settings.from_env()
+
+
 def test_database_adds_assistant_fields_to_existing_messages_table(tmp_path) -> None:
     import sqlite3
 

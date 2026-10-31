@@ -6,14 +6,16 @@ import secrets
 import sqlite3
 import time
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from psycopg import IntegrityError as PostgresIntegrityError
 
-from .database import connect
+from .database import DatabaseConnection, connect
 
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30
 _bearer = HTTPBearer(auto_error=False)
@@ -71,7 +73,7 @@ def _password_matches(password: str, encoded: str) -> bool:
     return hmac.compare_digest(_password_hash(password, bytes.fromhex(salt_hex)), f"{salt_hex}:{digest_hex}")
 
 
-def public_user(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+def public_user(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "email": row["email"],
@@ -80,7 +82,7 @@ def public_user(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _issue_token(connection: sqlite3.Connection, user_id: str) -> str:
+def _issue_token(connection: DatabaseConnection, user_id: str) -> str:
     token = secrets.token_urlsafe(40)
     connection.execute(
         "INSERT INTO auth_tokens(token_hash, user_id, expires_at) VALUES (?, ?, ?)",
@@ -89,7 +91,9 @@ def _issue_token(connection: sqlite3.Connection, user_id: str) -> str:
     return token
 
 
-def token_response(connection: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+def token_response(
+    connection: DatabaseConnection, row: Mapping[str, Any]
+) -> dict[str, Any]:
     token = _issue_token(connection, row["id"])
     return {
         "access_token": token,
@@ -147,7 +151,7 @@ def register(email: str, password: str, display_name: str) -> dict[str, Any]:
                 (user_id, normalized, _password_hash(password), display_name.strip(),
                  datetime.now(timezone.utc).isoformat()),
             )
-        except sqlite3.IntegrityError as exc:
+        except (sqlite3.IntegrityError, PostgresIntegrityError) as exc:
             raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
         row = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return token_response(connection, row)

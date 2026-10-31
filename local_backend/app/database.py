@@ -4,37 +4,73 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import psycopg
+from psycopg.rows import dict_row
+
 from .config import settings
 
 
-class _ClosingConnection(sqlite3.Connection):
-    def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> bool:
+class DatabaseConnection:
+    def __init__(self, connection: Any, *, is_postgres: bool) -> None:
+        self._connection = connection
+        self._is_postgres = is_postgres
+
+    def execute(
+        self, query: str, parameters: tuple[Any, ...] = ()
+    ) -> Any:
+        if self._is_postgres:
+            query = query.replace("?", "%s")
+        return self._connection.execute(query, parameters)
+
+    def commit(self) -> None:
+        self._connection.commit()
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> DatabaseConnection:
+        return self
+
+    def __exit__(
+        self, exc_type: Any, _exc_value: Any, _traceback: Any
+    ) -> bool:
         try:
-            return bool(super().__exit__(exc_type, exc_value, traceback))
+            if exc_type is None:
+                self.commit()
+            else:
+                self._connection.rollback()
         finally:
             self.close()
+        return False
 
 
-def connect() -> sqlite3.Connection:
-    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(
-        settings.database_path, timeout=10, factory=_ClosingConnection
-    )
+def _connect_sqlite(path: Path) -> DatabaseConnection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    return DatabaseConnection(connection, is_postgres=False)
+
+
+def connect() -> DatabaseConnection:
+    if settings.database_url:
+        connection = psycopg.connect(
+            settings.database_url,
+            connect_timeout=10,
+            row_factory=dict_row,
+        )
+        return DatabaseConnection(connection, is_postgres=True)
+    if not settings.enable_local_tools:
+        raise RuntimeError(
+            "DATABASE_URL is required when local tools are disabled"
+        )
+    return _connect_sqlite(settings.database_path)
 
 
 def initialize_database(path: Path | None = None) -> None:
-    if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(path, timeout=10)
-        connection.row_factory = sqlite3.Row
-    else:
-        connection = connect()
-    try:
-        connection.executescript(
-            """
+    connection = _connect_sqlite(path) if path is not None else connect()
+    schema = (
+        """
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
                 email TEXT UNIQUE,
@@ -70,12 +106,22 @@ def initialize_database(path: Path | None = None) -> None:
             CREATE INDEX IF NOT EXISTS messages_chat_created
                 ON messages(chat_id, created_at);
             """
-        )
-        message_columns = {
-            row["name"] for row in connection.execute("PRAGMA table_info(messages)")
-        }
-        if "emotion" not in message_columns:
-            connection.execute("ALTER TABLE messages ADD COLUMN emotion TEXT")
+    )
+    try:
+        for statement in schema.split(";"):
+            if statement.strip():
+                connection.execute(statement)
+        if settings.database_url and path is None:
+            connection.execute(
+                "ALTER TABLE messages ADD COLUMN IF NOT EXISTS emotion TEXT"
+            )
+        else:
+            message_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(messages)")
+            }
+            if "emotion" not in message_columns:
+                connection.execute("ALTER TABLE messages ADD COLUMN emotion TEXT")
         connection.commit()
     finally:
         connection.close()

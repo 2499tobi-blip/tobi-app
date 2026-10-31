@@ -42,6 +42,7 @@ def _env_bool(name: str, default: bool) -> bool:
 class Settings:
     data_dir: Path
     database_path: Path
+    database_url: str | None
     chat_provider: str
     groq_api_key: str | None
     groq_model: str
@@ -72,6 +73,19 @@ class Settings:
         db_path = Path(
             os.getenv("LOCAL_BACKEND_DATABASE", str(data_dir / "backend.sqlite3"))
         ).expanduser()
+        database_url = os.getenv("DATABASE_URL")
+        if database_url:
+            parsed_database_url = urlparse(database_url)
+            if (
+                parsed_database_url.scheme not in {"postgres", "postgresql"}
+                or not parsed_database_url.hostname
+            ):
+                raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        enable_local_tools = _env_bool("TOBI_ENABLE_LOCAL_TOOLS", True)
+        if not enable_local_tools and not database_url:
+            raise ValueError(
+                "DATABASE_URL is required when TOBI_ENABLE_LOCAL_TOOLS is false"
+            )
         whisper_path = os.getenv("FASTER_WHISPER_MODEL_PATH")
         rembg_path = os.getenv("REMBG_MODEL_PATH")
         chat_provider = os.getenv("TOBI_CHAT_PROVIDER", "groq").strip().lower()
@@ -80,6 +94,7 @@ class Settings:
         return cls(
             data_dir=data_dir,
             database_path=db_path,
+            database_url=database_url,
             chat_provider=chat_provider,
             groq_api_key=os.getenv("GROQ_API_KEY"),
             groq_model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
@@ -107,7 +122,7 @@ class Settings:
                 for item in os.getenv("CORS_ALLOW_ORIGINS", "").split(",")
                 if item.strip()
             ),
-            enable_local_tools=_env_bool("TOBI_ENABLE_LOCAL_TOOLS", True),
+            enable_local_tools=enable_local_tools,
         )
 
 
