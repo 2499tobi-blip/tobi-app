@@ -465,6 +465,25 @@ def test_hosted_configuration_requires_a_postgres_url(
         Settings.from_env()
 
 
+def test_hosted_configuration_accepts_supabase_url_password_placeholder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from local_backend.app.config import Settings
+
+    monkeypatch.setenv("TOBI_ENABLE_LOCAL_TOOLS", "false")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://postgres:"
+        + "[YOUR-PASSWORD]"
+        + "@aws-1.example.pooler.supabase.com:5432/postgres",
+    )
+
+    config = Settings.from_env()
+
+    assert config.database_url is not None
+    assert config.database_url.startswith("postgresql://")
+
+
 def test_database_adds_assistant_fields_to_existing_messages_table(tmp_path) -> None:
     import sqlite3
 

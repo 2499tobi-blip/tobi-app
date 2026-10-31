@@ -73,14 +73,11 @@ class Settings:
         db_path = Path(
             os.getenv("LOCAL_BACKEND_DATABASE", str(data_dir / "backend.sqlite3"))
         ).expanduser()
-        database_url = os.getenv("DATABASE_URL")
-        if database_url:
-            parsed_database_url = urlparse(database_url)
-            if (
-                parsed_database_url.scheme not in {"postgres", "postgresql"}
-                or not parsed_database_url.hostname
-            ):
-                raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        database_url = os.getenv("DATABASE_URL", "").strip() or None
+        if database_url and not database_url.lower().startswith(
+            ("postgres://", "postgresql://")
+        ):
+            raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
         enable_local_tools = _env_bool("TOBI_ENABLE_LOCAL_TOOLS", True)
         if not enable_local_tools and not database_url:
             raise ValueError(
