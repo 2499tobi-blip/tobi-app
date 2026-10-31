@@ -1,0 +1,12 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+httpx>=0.27,<1
+python-dotenv>=1,<2
+Pillow>=10.4,<13
+python-multipart>=0.0.9,<1
+pypdf>=5,<7
+pytest>=8,<9
+
+# Optional features:
+# pip install rembg                 # local image background removal
+# pip install faster-whisper        # local transcription; configure its model path

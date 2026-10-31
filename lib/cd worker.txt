@@ -1,0 +1,7 @@
+cd worker
+npm install
+npx wrangler login
+npx wrangler secret put TEXT_API_KEY
+npx wrangler secret put IMAGE_API_KEY
+npx wrangler secret put VIDEO_API_KEY
+npx wrangler deploy

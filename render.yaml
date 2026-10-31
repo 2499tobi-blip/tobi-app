@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: tobi-api
+    runtime: docker
+    plan: starter
+    rootDir: local_backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    disk:
+      name: tobi-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: LOCAL_BACKEND_DATA_DIR
+        value: /var/data
+      - key: TOBI_ENABLE_LOCAL_TOOLS
+        value: "false"
+      - key: TOBI_CHAT_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CORS_ALLOW_ORIGINS
+        sync: false
