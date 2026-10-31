@@ -465,7 +465,7 @@ def test_hosted_configuration_requires_a_postgres_url(
         Settings.from_env()
 
 
-def test_hosted_configuration_accepts_supabase_url_password_placeholder(
+def test_hosted_configuration_rejects_unreplaced_supabase_password_placeholder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from local_backend.app.config import Settings
@@ -478,10 +478,8 @@ def test_hosted_configuration_accepts_supabase_url_password_placeholder(
         + "@aws-1.example.pooler.supabase.com:5432/postgres",
     )
 
-    config = Settings.from_env()
-
-    assert config.database_url is not None
-    assert config.database_url.startswith("postgresql://")
+    with pytest.raises(ValueError, match="Replace \\[YOUR-PASSWORD\\]"):
+        Settings.from_env()
 
 
 def test_database_adds_assistant_fields_to_existing_messages_table(tmp_path) -> None:

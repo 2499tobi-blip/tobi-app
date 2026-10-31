@@ -78,6 +78,10 @@ class Settings:
             ("postgres://", "postgresql://")
         ):
             raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        if database_url and "[YOUR-PASSWORD]" in database_url:
+            raise ValueError(
+                "Replace [YOUR-PASSWORD] in DATABASE_URL with the Supabase database password"
+            )
         enable_local_tools = _env_bool("TOBI_ENABLE_LOCAL_TOOLS", True)
         if not enable_local_tools and not database_url:
             raise ValueError(
