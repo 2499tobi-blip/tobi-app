@@ -11,7 +11,11 @@ from local_backend.app import database
 from local_backend.app import main as main_module
 from local_backend.app import ollama as ollama_module
 from local_backend.app.config import settings
-from local_backend.app.ollama import is_coding_query, requests_web_search
+from local_backend.app.ollama import (
+    is_coding_query,
+    reasoning_effort,
+    requests_web_search,
+)
 from local_backend.app.validation import read_upload
 
 
@@ -104,7 +108,7 @@ def test_generate_chat_uses_groq_chat_completions_for_multilingual_chat(
 
     reply = asyncio.run(
         ollama_module.generate_chat(
-            "اشرح الفكرة",
+            "ساعدني أراجع الكود وأصلح المشكلة خطوة بخطوة",
             [{"role": "user", "content": "سؤال سابق"}],
             "Arabic",
         )
@@ -113,6 +117,8 @@ def test_generate_chat_uses_groq_chat_completions_for_multilingual_chat(
     assert reply["translation"] == "إجابة دقيقة"
     payload = captured["payload"]
     assert payload["model"] == "openai/gpt-oss-120b"
+    assert payload["reasoning_effort"] == "high"
+    assert payload["max_completion_tokens"] == 1800
     assert [message["role"] for message in payload["messages"]] == [
         "system",
         "user",
@@ -120,7 +126,7 @@ def test_generate_chat_uses_groq_chat_completions_for_multilingual_chat(
     ]
     assert payload["messages"][1:] == [
         {"role": "user", "content": "سؤال سابق"},
-        {"role": "user", "content": "اشرح الفكرة"},
+        {"role": "user", "content": "ساعدني أراجع الكود وأصلح المشكلة خطوة بخطوة"},
     ]
     assert "fluent, clear Arabic" in payload["messages"][0]["content"]
     response_format = payload["response_format"]
@@ -207,6 +213,27 @@ def test_groq_request_uses_groq_api_endpoint_and_key(
 )
 def test_explicit_web_search_detection(text: str, expected: bool) -> None:
     assert requests_web_search(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Translate hello into Arabic", "medium"),
+        ("اشرح لي معنى هذه الكلمة", "medium"),
+        ("Compare these approaches and explain the trade-off", "high"),
+        ("ساعدني أراجع الكود وأصلح المشكلة خطوة بخطوة", "high"),
+        (
+            "Please explain how this system works and compare the reliability, "
+            "performance, security, and maintenance trade-offs for the proposed "
+            "architecture, then recommend a migration plan.",
+            "high",
+        ),
+    ],
+)
+def test_reasoning_effort_matches_question_complexity(
+    text: str, expected: str
+) -> None:
+    assert reasoning_effort(text) == expected
 
 
 def test_upload_extension_and_size_validation() -> None:

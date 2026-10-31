@@ -34,6 +34,8 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 The chat model defaults to `openai/gpt-oss-120b`; set `GROQ_MODEL` to override.
+The backend requests high reasoning effort for complex/programming questions
+and medium effort for ordinary questions to balance answer depth and latency.
 The backend loads `local_backend/.env` on startup, so restart it after changing
 the key or other settings.
 

@@ -23,6 +23,13 @@ _WEB_TERMS = re.compile(
     r"what happened today|browse the web|find online)\b",
     re.IGNORECASE,
 )
+_DEEP_REASONING_TERMS = re.compile(
+    r"\b(compare|comparison|analy[sz]e|derive|prove|debug|refactor|architecture|"
+    r"multi[- ]step|step by step|trade[- ]off|pros and cons|in depth)\b|"
+    r"(قارن|مقارنة|حلل|تحليل|استنتج|برهن|صحح|أصلح|خطوة بخطوة|بالتفصيل|"
+    r"صمم نظام|راجع الكود)",
+    re.IGNORECASE,
+)
 
 
 def is_coding_query(message: str) -> bool:
@@ -31,6 +38,17 @@ def is_coding_query(message: str) -> bool:
 
 def requests_web_search(message: str) -> bool:
     return bool(_WEB_TERMS.search(message))
+
+
+def reasoning_effort(message: str) -> str:
+    word_count = len(message.split())
+    if (
+        word_count >= 35
+        or is_coding_query(message)
+        or _DEEP_REASONING_TERMS.search(message)
+    ):
+        return "high"
+    return "medium"
 
 
 async def ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -178,7 +196,10 @@ async def _generate_groq_chat(
         {
             "model": settings.groq_model,
             "messages": messages,
-            "max_completion_tokens": 900,
+            "max_completion_tokens": (
+                1800 if reasoning_effort(message) == "high" else 900
+            ),
+            "reasoning_effort": reasoning_effort(message),
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
