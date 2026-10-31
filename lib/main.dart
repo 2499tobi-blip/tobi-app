@@ -26,6 +26,7 @@ class TobiApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamily: 'NotoSansArabic',
         colorScheme: ColorScheme.fromSeed(
           seedColor: accent,
           surface: const Color(0xFFF7F8FA),
