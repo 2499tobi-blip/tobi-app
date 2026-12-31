@@ -177,6 +177,60 @@ class AudioOverviewData {
       );
 }
 
+class SharedRoomMessage {
+  const SharedRoomMessage({
+    required this.id,
+    required this.role,
+    required this.content,
+    required this.senderName,
+    this.senderRole = 'owner',
+    this.isNote = false,
+    this.replyToName = '',
+    this.createdAt = '',
+  });
+
+  final String id;
+  final String role;
+  final String content;
+  final String senderName;
+  final String senderRole;
+  final bool isNote;
+  final String replyToName;
+  final String createdAt;
+
+  bool get isUser => role != 'assistant';
+
+  factory SharedRoomMessage.fromJson(Map<String, dynamic> j) =>
+      SharedRoomMessage(
+        id: '${j['id'] ?? ''}',
+        role: '${j['role'] ?? 'user'}',
+        content: '${j['content'] ?? ''}',
+        senderName: '${j['sender_name'] ?? ''}',
+        senderRole: '${j['sender_role'] ?? 'owner'}',
+        isNote: j['is_note'] == true,
+        replyToName: '${j['reply_to_name'] ?? ''}',
+        createdAt: '${j['created_at'] ?? ''}',
+      );
+}
+
+class SharedRoomStreamEvent {
+  const SharedRoomStreamEvent({
+    this.thinkingNote,
+    this.deltaToken,
+    this.translation,
+    this.messages,
+    this.participants,
+    this.updatedAt,
+  });
+
+  final String? thinkingNote;
+  final String? deltaToken;
+  final String? translation;
+  final List<SharedRoomMessage>? messages;
+  final List<String>? participants;
+  final String? updatedAt;
+}
+
 class SharedChatInfo {
   const SharedChatInfo({
     required this.id,
@@ -184,6 +238,15 @@ class SharedChatInfo {
     required this.title,
     required this.shareUrl,
     required this.qrUrl,
+    this.qrPngUrl = '',
+    this.qrSvgUrl = '',
+    this.qrMatrix = const [],
+    this.allowContinue = true,
+    this.ownerName = '',
+    this.participants = const [],
+    this.messages = const [],
+    this.updatedAt = '',
+    this.viewCount = 0,
   });
 
   final String id;
@@ -191,14 +254,67 @@ class SharedChatInfo {
   final String title;
   final String shareUrl;
   final String qrUrl;
+  final String qrPngUrl;
+  final String qrSvgUrl;
+  final List<List<bool>> qrMatrix;
+  final bool allowContinue;
+  final String ownerName;
+  final List<String> participants;
+  final List<SharedRoomMessage> messages;
+  final String updatedAt;
+  final int viewCount;
 
-  factory SharedChatInfo.fromJson(Map<String, dynamic> j) => SharedChatInfo(
-        id: '${j['id'] ?? ''}',
-        token: '${j['token'] ?? ''}',
-        title: '${j['title'] ?? ''}',
-        shareUrl: '${j['share_url'] ?? ''}',
-        qrUrl: '${j['qr_url'] ?? ''}',
-      );
+  static String? extractToken(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return null;
+    final roomParam = RegExp(r'[?&]room=([A-Za-z0-9_-]{4,24})').firstMatch(trimmed);
+    if (roomParam != null) return roomParam.group(1);
+    final pathMatch = RegExp(r'/s/([A-Za-z0-9_-]{4,24})').firstMatch(trimmed);
+    if (pathMatch != null) return pathMatch.group(1);
+    final bare = RegExp(r'^[A-Za-z0-9_-]{4,24}$').firstMatch(trimmed);
+    return bare?.group(0);
+  }
+
+  factory SharedChatInfo.fromJson(Map<String, dynamic> j) {
+    final rawMatrix = j['qr_matrix'];
+    final matrix = <List<bool>>[];
+    if (rawMatrix is List) {
+      for (final row in rawMatrix) {
+        if (row is List) {
+          matrix.add([for (final cell in row) cell == true]);
+        }
+      }
+    }
+    final rawMsgs = j['messages'];
+    final msgs = <SharedRoomMessage>[
+      if (rawMsgs is List)
+        for (final item in rawMsgs)
+          if (item is Map<String, dynamic>) SharedRoomMessage.fromJson(item),
+    ];
+    final rawParts = j['participants'];
+    final parts = <String>[
+      if (rawParts is List)
+        for (final p in rawParts)
+          if ('$p'.trim().isNotEmpty) '$p'.trim(),
+    ];
+    final qrPng = '${j['qr_png_url'] ?? j['qr_url'] ?? ''}';
+    return SharedChatInfo(
+      id: '${j['id'] ?? ''}',
+      token: '${j['token'] ?? ''}',
+      title: '${j['title'] ?? ''}',
+      shareUrl: '${j['share_url'] ?? ''}',
+      qrUrl: qrPng,
+      qrPngUrl: qrPng,
+      qrSvgUrl: '${j['qr_svg_url'] ?? ''}',
+      qrMatrix: matrix,
+      allowContinue: j['allow_continue'] != false,
+      ownerName: '${j['owner_name'] ?? ''}',
+      participants: parts,
+      messages: msgs,
+      updatedAt: '${j['updated_at'] ?? j['created_at'] ?? ''}',
+      viewCount: (j['view_count'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 class FeaturesApi {
@@ -451,21 +567,214 @@ class FeaturesApi {
     return decoded['document'] as Map<String, dynamic>;
   }
 
-  // ---- Share Chat Link + Real QR (#17) ----
+  // ---- Share Chat Link + Collaborative Room + Real QR (#17) ----
   Future<SharedChatInfo?> shareChat({
     required String chatId,
     required String title,
     required List<Map<String, String>> messages,
+    bool allowContinue = true,
+    String senderName = '',
   }) async {
     if (!await _ensureAuth()) return null;
     final res = await http.post(
       Uri.parse('$_base/chats/$chatId/share'),
       headers: _headers(),
-      body: jsonEncode({'title': title, 'messages': messages}),
+      body: jsonEncode({
+        'title': title,
+        'messages': messages,
+        'allow_continue': allowContinue,
+        if (senderName.trim().isNotEmpty) 'sender_name': senderName.trim(),
+      }),
     );
     if (res.statusCode != 201) return null;
     final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     return SharedChatInfo.fromJson(j['share'] as Map<String, dynamic>);
+  }
+
+  Future<SharedChatInfo?> fetchSharedRoom(
+    String token, {
+    bool poll = false,
+  }) async {
+    final uri = Uri.parse(
+      '$_base/shared/${Uri.encodeComponent(token)}${poll ? '?poll=1' : ''}',
+    );
+    final res = await http.get(uri, headers: {'Accept': 'application/json'});
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    return SharedChatInfo.fromJson(j);
+  }
+
+  Future<SharedChatInfo?> updateSharedRoom(
+    String token, {
+    bool? allowContinue,
+    String? title,
+  }) async {
+    if (!await _ensureAuth()) return null;
+    final body = <String, dynamic>{};
+    if (allowContinue != null) body['allow_continue'] = allowContinue;
+    if (title != null && title.trim().isNotEmpty) body['title'] = title.trim();
+    final res = await http.patch(
+      Uri.parse('$_base/shared/${Uri.encodeComponent(token)}'),
+      headers: _headers(),
+      body: jsonEncode(body),
+    );
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final rawShare = j['share'];
+    if (rawShare is! Map<String, dynamic>) return null;
+    return SharedChatInfo.fromJson(rawShare);
+  }
+
+  Future<SharedChatInfo?> postSharedRoomMessage({
+    required String token,
+    required String message,
+    required String senderName,
+    String mode = 'fast',
+    bool askAi = true,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$_base/shared/${Uri.encodeComponent(token)}/messages'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'message': message,
+        'sender_name': senderName,
+        'mode': mode == 'deep' ? 'deep' : 'fast',
+        'ask_ai': askAi,
+        'translationLanguage': 'Arabic',
+      }),
+    );
+    if (res.statusCode != 201 && res.statusCode != 200) return null;
+    final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final existing = await fetchSharedRoom(token, poll: true);
+    if (existing == null) return null;
+    final rawMsgs = j['messages'];
+    final msgs = <SharedRoomMessage>[
+      if (rawMsgs is List)
+        for (final m in rawMsgs)
+          if (m is Map<String, dynamic>) SharedRoomMessage.fromJson(m),
+    ];
+    final rawParts = j['participants'];
+    final parts = <String>[
+      if (rawParts is List)
+        for (final p in rawParts)
+          if ('$p'.trim().isNotEmpty) '$p'.trim(),
+    ];
+    return SharedChatInfo(
+      id: existing.id,
+      token: existing.token,
+      title: existing.title,
+      shareUrl: existing.shareUrl,
+      qrUrl: existing.qrUrl,
+      qrPngUrl: existing.qrPngUrl,
+      qrSvgUrl: existing.qrSvgUrl,
+      qrMatrix: existing.qrMatrix,
+      allowContinue: existing.allowContinue,
+      ownerName: existing.ownerName,
+      participants: parts.isEmpty ? existing.participants : parts,
+      messages: msgs.isEmpty ? existing.messages : msgs,
+      updatedAt: '${j['updated_at'] ?? existing.updatedAt}',
+      viewCount: existing.viewCount,
+    );
+  }
+
+  Stream<SharedRoomStreamEvent> streamSharedRoomMessage({
+    required String token,
+    required String message,
+    required String senderName,
+    String mode = 'fast',
+    bool askAi = true,
+  }) async* {
+    final uri = Uri.parse(
+      '$_base/shared/${Uri.encodeComponent(token)}/messages/stream',
+    );
+    final client = http.Client();
+    try {
+      final req = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Accept'] = 'text/event-stream'
+        ..body = jsonEncode({
+          'message': message,
+          'sender_name': senderName,
+          'mode': mode == 'deep' ? 'deep' : 'fast',
+          'ask_ai': askAi,
+          'translationLanguage': 'Arabic',
+        });
+      final streamed = await client.send(req).timeout(
+            const Duration(seconds: 75),
+          );
+      if (streamed.statusCode >= 400) {
+        final body = await streamed.stream.bytesToString();
+        var msg = 'تعذر الإرسال إلى الغرفة المشتركة.';
+        try {
+          final parsed = jsonDecode(body);
+          if (parsed is Map<String, dynamic> && parsed['detail'] is String) {
+            msg = parsed['detail'] as String;
+          }
+        } catch (_) {}
+        throw LocalApiException('shared-error', msg, statusCode: streamed.statusCode);
+      }
+
+      var currentEvent = 'message';
+      final dataLines = <String>[];
+      SharedRoomStreamEvent? parseEvent() {
+        if (dataLines.isEmpty) return null;
+        final rawData = dataLines.join('\n');
+        dataLines.clear();
+        Map<String, dynamic> decoded = const {};
+        try {
+          final r = jsonDecode(rawData);
+          if (r is Map<String, dynamic>) decoded = r;
+        } catch (_) {}
+        if (currentEvent == 'thinking') {
+          return SharedRoomStreamEvent(thinkingNote: decoded['label'] as String?);
+        } else if (currentEvent == 'delta') {
+          return SharedRoomStreamEvent(deltaToken: decoded['token'] as String?);
+        } else if (currentEvent == 'error') {
+          throw LocalApiException(
+            'stream-error',
+            decoded['message'] as String? ?? 'حدث خطأ أثناء البث المباشر.',
+          );
+        } else if (currentEvent == 'done') {
+          final rawMsgs = decoded['messages'];
+          final msgs = <SharedRoomMessage>[
+            if (rawMsgs is List)
+              for (final m in rawMsgs)
+                if (m is Map<String, dynamic>) SharedRoomMessage.fromJson(m),
+          ];
+          final rawParts = decoded['participants'];
+          final parts = <String>[
+            if (rawParts is List)
+              for (final p in rawParts)
+                if ('$p'.trim().isNotEmpty) '$p'.trim(),
+          ];
+          return SharedRoomStreamEvent(
+            translation: decoded['translation'] as String?,
+            messages: msgs,
+            participants: parts,
+            updatedAt: decoded['updated_at'] as String?,
+          );
+        }
+        return null;
+      }
+
+      await for (final line in streamed.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          final evt = parseEvent();
+          if (evt != null) yield evt;
+          currentEvent = 'message';
+        } else if (line.startsWith('event:')) {
+          currentEvent = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
+      final tail = parseEvent();
+      if (tail != null) yield tail;
+    } finally {
+      client.close();
+    }
   }
 
   Future<void> revokeShare(String token) async {

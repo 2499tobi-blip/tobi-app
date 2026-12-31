@@ -17,6 +17,7 @@ import 'chat/prompt_library_sheet.dart';
 import 'chat/share_chat_dialog.dart';
 import 'chat/slash_commands.dart';
 import 'diagnostics/error_reporter.dart';
+import 'features/features_api.dart';
 import 'features/super_tools_api.dart';
 import 'file_tools.dart';
 import 'games/achievements_and_sudoku.dart';
@@ -303,6 +304,18 @@ class _AccountGateState extends State<AccountGate> {
   bool _enteredAsGuest = false;
 
   @override
+  void initState() {
+    super.initState();
+    final roomParam = Uri.base.queryParameters['room'] ?? '';
+    if (SharedChatInfo.extractToken(roomParam) != null) {
+      _enteredAsGuest = true;
+      unawaited(
+        LocalApiClient.instance.ensureAccessToken().catchError((_) => ''),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: LocalApiClient.instance,
@@ -458,6 +471,10 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   String _activeFolderHint = '';
   List<SlashCommandOption> _slashSuggestions = const [];
   String? _deepThinkingNote;
+  SharedChatInfo? _activeSharedRoom;
+  Timer? _sharedRoomPollTimer;
+  bool _sharedRoomAskAi = true;
+  String _sharedDisplayName = '';
 
   bool get _isGuest => widget.user == null || widget.user!.isAnonymous;
 
@@ -516,6 +533,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     _messageController.addListener(_onMessageChanged);
     _scrollController.addListener(_onScrollChanged);
     _loadPreferences();
+    unawaited(_checkInitialRoomFromUri());
   }
 
   void _onScrollChanged() {
@@ -995,6 +1013,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   @override
   void dispose() {
     _recordingTimer?.cancel();
+    _sharedRoomPollTimer?.cancel();
     DisplayRateController.instance.cancelPendingTimers();
     unawaited(_micLevelSubscription?.cancel());
     unawaited(_liveTranscriptSubscription?.cancel());
@@ -1044,8 +1063,136 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     }
   }
 
-  void _startNewChat() {
+  String get _currentSenderLabel {
+    final custom = _sharedDisplayName.trim();
+    if (custom.isNotEmpty) return custom;
+    final pref = widget.user?.preferredName.trim() ?? '';
+    if (pref.isNotEmpty && pref != 'حساب ضيف') return pref;
+    return AppPreferencesController.instance.isEnglish ? 'Me' : 'أحمد';
+  }
+
+  Color _senderBadgeColor(String name) {
+    const palette = [
+      Color(0xFF2563EB),
+      Color(0xFF059669),
+      Color(0xFF7C3AED),
+      Color(0xFFD97706),
+      Color(0xFFDB2777),
+      Color(0xFF0891B2),
+    ];
+    var h = 0;
+    for (final code in name.runes) {
+      h = (h * 31 + code) & 0x7FFFFFFF;
+    }
+    return palette[h % palette.length];
+  }
+
+  Future<void> _checkInitialRoomFromUri() async {
+    final roomParam = Uri.base.queryParameters['room'] ?? '';
+    final token = SharedChatInfo.extractToken(roomParam);
+    if (token == null) return;
+    final room = await FeaturesApi.instance.fetchSharedRoom(token);
+    if (!mounted || room == null) return;
+    _activateSharedRoom(room);
+  }
+
+  void _activateSharedRoom(SharedChatInfo room) {
+    _sharedRoomPollTimer?.cancel();
     setState(() {
+      _activeSharedRoom = room;
+      _sharedRoomAskAi = true;
+    });
+    _sharedRoomPollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_pollActiveSharedRoom()),
+    );
+    _switchTab(0, navId: 'chat');
+    _scrollToBottom();
+  }
+
+  void _leaveSharedRoom() {
+    _sharedRoomPollTimer?.cancel();
+    _sharedRoomPollTimer = null;
+    if (!mounted) return;
+    setState(() {
+      _activeSharedRoom = null;
+      _sharedRoomAskAi = true;
+    });
+  }
+
+  Future<void> _pollActiveSharedRoom() async {
+    final current = _activeSharedRoom;
+    if (current == null || _savingMessage || !mounted) return;
+    final fresh = await FeaturesApi.instance.fetchSharedRoom(
+      current.token,
+      poll: true,
+    );
+    if (!mounted || fresh == null || _activeSharedRoom?.token != current.token) {
+      return;
+    }
+    final changed = fresh.messages.length != current.messages.length ||
+        fresh.updatedAt != current.updatedAt ||
+        fresh.allowContinue != current.allowContinue ||
+        fresh.title != current.title;
+    if (!changed) return;
+    final hadMore = fresh.messages.length > current.messages.length;
+    setState(() => _activeSharedRoom = fresh);
+    if (hadMore) _scrollToBottom();
+  }
+
+  Future<void> _joinSharedRoomByPrompt() async {
+    final room = await showJoinSharedRoomDialog(context);
+    if (!mounted || room == null) return;
+    _activateSharedRoom(room);
+    _showMessage(
+      AppPreferencesController.instance.isEnglish
+          ? 'Joined shared room: ${room.title}'
+          : 'تم الانضمام للغرفة المشتركة: ${room.title}',
+    );
+  }
+
+  Future<void> _editSharedNameDialog() async {
+    final en = AppPreferencesController.instance.isEnglish;
+    final ctrl = TextEditingController(text: _sharedDisplayName);
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: en ? TextDirection.ltr : TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: _sp.surface,
+          title: Text(en ? 'Your Name in Room' : 'اسمك في الغرفة المشتركة'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLength: 40,
+            decoration: InputDecoration(
+              hintText: en ? 'e.g. Ahmed, Sara...' : 'مثال: أحمد، سارة، محمد...',
+            ),
+            onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(en ? 'Cancel' : 'إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: Text(en ? 'Save' : 'حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (res == null || !mounted) return;
+    setState(() => _sharedDisplayName = res);
+  }
+
+  void _startNewChat() {
+    _sharedRoomPollTimer?.cancel();
+    _sharedRoomPollTimer = null;
+    setState(() {
+      _activeSharedRoom = null;
       _selectedChatId = null;
       _messages.clear();
     });
@@ -1054,7 +1201,12 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 
   void _openChat(String chatId) {
-    setState(() => _selectedChatId = chatId);
+    _sharedRoomPollTimer?.cancel();
+    _sharedRoomPollTimer = null;
+    setState(() {
+      _activeSharedRoom = null;
+      _selectedChatId = chatId;
+    });
     _switchTab(0, navId: 'chat');
     Navigator.of(context).maybePop();
   }
@@ -2050,6 +2202,118 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         return;
       }
 
+      final activeRoom = _activeSharedRoom;
+      if (activeRoom != null) {
+        if (!activeRoom.allowContinue) {
+          throw const LocalApiException(
+            'room-locked',
+            'هذه الغرفة للعرض فقط حالياً.',
+          );
+        }
+        String finalReply = '';
+        List<SharedRoomMessage>? nextMsgs;
+        List<String>? nextParts;
+        String? nextUpdated;
+        var gotFirstToken = false;
+        setState(() => _deepThinkingNote = _deepMode
+            ? (AppPreferencesController.instance.isEnglish
+                ? 'Thinking deeply with team context...'
+                : 'يحلل سياق الفريق ويفكر بعمق...')
+            : null);
+
+        await for (final evt in FeaturesApi.instance.streamSharedRoomMessage(
+          token: activeRoom.token,
+          message: promptForAi,
+          senderName: _currentSenderLabel,
+          mode: _deepMode ? 'deep' : 'fast',
+          askAi: _sharedRoomAskAi,
+        )) {
+          if (evt.thinkingNote != null && evt.thinkingNote!.isNotEmpty && mounted) {
+            setState(() => _deepThinkingNote = evt.thinkingNote);
+          }
+          if (evt.deltaToken != null && evt.deltaToken!.isNotEmpty) {
+            if (!gotFirstToken) {
+              gotFirstToken = true;
+              _thinkingSessionId += 1;
+              if (_playingThinkingCue) {
+                _playingThinkingCue = false;
+                unawaited(_voicePlayer.stop());
+              }
+            }
+            if (mounted) {
+              setState(() {
+                _streamingReplyText =
+                    '${_streamingReplyText ?? ''}${evt.deltaToken}';
+              });
+              _scrollToBottom();
+            }
+          }
+          if (evt.translation != null) {
+            finalReply = evt.translation!;
+          }
+          if (evt.messages != null) {
+            nextMsgs = evt.messages;
+          }
+          if (evt.participants != null) {
+            nextParts = evt.participants;
+          }
+          if (evt.updatedAt != null) {
+            nextUpdated = evt.updatedAt;
+          }
+        }
+
+        _thinkingSessionId += 1;
+        if (_playingThinkingCue) {
+          _playingThinkingCue = false;
+          await _voicePlayer.stop();
+        }
+        final refreshed = nextMsgs == null
+            ? await FeaturesApi.instance.fetchSharedRoom(
+                activeRoom.token,
+                poll: true,
+              )
+            : null;
+        if (mounted) {
+          setState(() {
+            _savingMessage = false;
+            _offlineDetected = false;
+            _pendingQuestion = null;
+            _streamingReplyText = null;
+            _attachedFileName = null;
+            _attachedFileFormat = null;
+            _attachedFileContent = null;
+            _attachedFileBytes = null;
+            _attachEditMode = false;
+            _messageController.clear();
+            if (nextMsgs != null) {
+              _activeSharedRoom = SharedChatInfo(
+                id: activeRoom.id,
+                token: activeRoom.token,
+                title: activeRoom.title,
+                shareUrl: activeRoom.shareUrl,
+                qrUrl: activeRoom.qrUrl,
+                qrPngUrl: activeRoom.qrPngUrl,
+                qrSvgUrl: activeRoom.qrSvgUrl,
+                qrMatrix: activeRoom.qrMatrix,
+                allowContinue: activeRoom.allowContinue,
+                ownerName: activeRoom.ownerName,
+                participants: nextParts ?? activeRoom.participants,
+                messages: nextMsgs,
+                updatedAt: nextUpdated ?? activeRoom.updatedAt,
+                viewCount: activeRoom.viewCount,
+              );
+            } else if (refreshed != null) {
+              _activeSharedRoom = refreshed;
+            }
+          });
+          _scrollToBottom();
+          if (_autoSpeak && finalReply.trim().isNotEmpty) {
+            await _speakMessage(finalReply.hashCode, finalReply);
+          }
+        }
+        return;
+      }
+
       final history = isGuest
           ? _messages
               .map((message) => ChatHistoryMessage(
@@ -2292,6 +2556,14 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         section: en ? 'Main' : 'الرئيسية',
         accentColor: _accentColor,
         onTap: () => goTab(0, 'chat'),
+      ),
+      SidebarNavItem(
+        id: 'join_room',
+        icon: Icons.groups_rounded,
+        label: en ? 'Join Team Room' : 'غرفة مشروع مشتركة',
+        section: en ? 'Main' : 'الرئيسية',
+        accentColor: const Color(0xFF38BDF8),
+        onTap: () => goAction('join_room', _joinSharedRoomByPrompt),
       ),
       SidebarNavItem(
         id: 'tutor',
@@ -3385,6 +3657,13 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         accent: const Color(0xFFF59E0B),
         onTap: () => _switchTab(3, navId: 'games'),
       ),
+      (
+        icon: Icons.groups_rounded,
+        title: en ? 'Join Team Chat' : 'انضمام لغرفة مشتركة',
+        sub: en ? 'Work with teammates & Tobi' : 'محادثة جماعية واحدة مع توبي',
+        accent: const Color(0xFF60A5FA),
+        onTap: _joinSharedRoomByPrompt,
+      ),
     ];
 
     return Center(
@@ -3626,6 +3905,19 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 
   Widget _buildConversation() {
+    final activeRoom = _activeSharedRoom;
+    if (activeRoom != null) {
+      final sharedMsgs = activeRoom.messages
+          .map((m) => _ChatMessage(
+                text: m.content,
+                isUser: m.isUser,
+                senderName: m.senderName,
+                isNote: m.isNote,
+                replyToName: m.replyToName,
+              ))
+          .toList(growable: false);
+      return _buildMessageList(sharedMsgs);
+    }
     if (_isGuest) {
       return _buildMessageList(_messages);
     }
@@ -3660,9 +3952,124 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
 
   Widget _buildMessageList(List<_ChatMessage> messages) {
     final showPending = _savingMessage && _pendingQuestion != null;
-    final extraCount = showPending ? 2 : 0;
+    final extraCount = showPending ? (_sharedRoomAskAi || _activeSharedRoom == null ? 2 : 1) : 0;
+    final activeRoom = _activeSharedRoom;
+    final en = AppPreferencesController.instance.isEnglish;
     return Column(
       children: [
+        if (activeRoom != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: _sp.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: _accentColor.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: activeRoom.allowContinue
+                            ? GeminiPalette.green
+                            : _sp.textMuted,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        en
+                            ? 'Live Room: ${activeRoom.title}'
+                            : 'غرفة مشتركة: ${activeRoom.title}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _sp.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final p in activeRoom.participants.take(4))
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _sp.chipFill,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: _sp.hairline),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: _senderBadgeColor(p),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              p,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: _sp.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ActionChip(
+                      avatar: Icon(Icons.person_rounded, size: 14, color: _accentColor),
+                      label: Text(
+                        en ? 'Name: $_currentSenderLabel' : 'اسمي: $_currentSenderLabel',
+                        style: TextStyle(fontSize: 11, color: _sp.textPrimary),
+                      ),
+                      backgroundColor: _sp.surfaceHigh,
+                      side: BorderSide(color: _sp.hairline),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _editSharedNameDialog,
+                    ),
+                    ActionChip(
+                      avatar: Icon(Icons.close_rounded, size: 14, color: _sp.textMuted),
+                      label: Text(
+                        en ? 'Exit Sync' : 'خروج من الغرفة',
+                        style: TextStyle(fontSize: 11, color: _sp.textSecondary),
+                      ),
+                      backgroundColor: _sp.surfaceHigh,
+                      side: BorderSide(color: _sp.hairline),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _leaveSharedRoom,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         if (messages.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -3679,26 +4086,32 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       showShareChatDialog(
                         context,
                         chatId: _selectedChatId ?? 'local_${DateTime.now().millisecondsSinceEpoch}',
-                        title: en ? 'Tobi Conversation' : 'محادثة توبي',
+                        title: activeRoom?.title ?? (en ? 'Tobi Conversation' : 'محادثة توبي'),
+                        senderName: _currentSenderLabel,
+                        existingShare: activeRoom,
+                        onActivateRoom: _activateSharedRoom,
+                        onRevoked: _leaveSharedRoom,
                         messages: [
                           for (final m in messages)
                             {
                               'role': m.isUser ? 'user' : 'assistant',
                               'content': m.text,
+                              if (m.senderName != null && m.senderName!.isNotEmpty)
+                                'sender_name': m.senderName!,
                             },
                         ],
                       );
                     },
                     style: FilledButton.styleFrom(
-                      backgroundColor: GeminiPalette.surfaceHigh,
+                      backgroundColor: _sp.surfaceHigh,
                       foregroundColor: _accentColor,
                       visualDensity: VisualDensity.compact,
                     ),
                     icon: const Icon(Icons.qr_code_2_rounded, size: 16),
                     label: Text(
-                      AppPreferencesController.instance.isEnglish
-                          ? 'Share + QR'
-                          : 'مشاركة + QR',
+                      activeRoom != null
+                          ? (en ? 'Team QR & Link' : 'QR ودعوة الفريق')
+                          : (en ? 'Share + QR' : 'مشاركة + QR'),
                     ),
                   ),
                   FilledButton.tonalIcon(
@@ -3866,6 +4279,61 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (message.senderName != null &&
+                      message.senderName!.trim().isNotEmpty) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircleAvatar(
+                          radius: 9,
+                          backgroundColor:
+                              _senderBadgeColor(message.senderName!),
+                          child: Text(
+                            message.senderName!.trim().characters.first.toUpperCase(),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          message.senderName!.trim(),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: _accentColor,
+                          ),
+                        ),
+                        if (message.isNote) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _sp.surface,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: _sp.hairline),
+                            ),
+                            child: Text(
+                              AppPreferencesController.instance.isEnglish
+                                  ? 'Team note'
+                                  : 'ملاحظة للفريق',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: _sp.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   if (message.attachmentLabel != null) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 6),
@@ -3975,6 +4443,31 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                                 shape: BoxShape.circle,
                               ),
                             ),
+                            if (message.replyToName != null &&
+                                message.replyToName!.trim().isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _sp.surfaceHigh,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: _sp.hairline),
+                                ),
+                                child: Text(
+                                  AppPreferencesController.instance.isEnglish
+                                      ? 'For: ${message.replyToName}'
+                                      : 'ردّاً على: ${message.replyToName}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: _sp.textMuted,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -4798,6 +5291,35 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     ),
                     onSelected: (v) => setState(() => _deepMode = v),
                   ),
+                  if (_activeSharedRoom != null)
+                    ChoiceChip(
+                      avatar: Icon(
+                        _sharedRoomAskAi
+                            ? Icons.auto_awesome_rounded
+                            : Icons.groups_rounded,
+                        size: 14,
+                        color: _sharedRoomAskAi
+                            ? _accentColor
+                            : _sp.textSecondary,
+                      ),
+                      label: Text(
+                        _sharedRoomAskAi
+                            ? (AppPreferencesController.instance.isEnglish
+                                ? 'Ask Tobi (Team)'
+                                : 'اسأل توبي مع الفريق')
+                            : (AppPreferencesController.instance.isEnglish
+                                ? 'Team Note Only'
+                                : 'رسالة للفريق فقط'),
+                        style: const TextStyle(fontSize: 11.5, height: 1.3),
+                      ),
+                      selected: !_sharedRoomAskAi,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      selectedColor: _accentColor.withValues(alpha: 0.2),
+                      side: BorderSide(color: _sp.hairline),
+                      onSelected: (v) => setState(() => _sharedRoomAskAi = !v),
+                    ),
                   _buildComposerMoreMenu(),
                 ],
               ),
@@ -5144,6 +5666,9 @@ class _ChatMessage {
     this.attachmentLabel,
     this.launchAction,
     this.editedArtifact,
+    this.senderName,
+    this.isNote = false,
+    this.replyToName,
   });
 
   final String text;
@@ -5151,6 +5676,9 @@ class _ChatMessage {
   final String? attachmentLabel;
   final ChatLaunchAction? launchAction;
   final _ChatEditedArtifact? editedArtifact;
+  final String? senderName;
+  final bool isNote;
+  final String? replyToName;
 }
 
 class AccountMenuPanel extends StatelessWidget {

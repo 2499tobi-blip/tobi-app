@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import secrets
@@ -10,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import config as app_config
@@ -18,9 +19,11 @@ from .. import rag_store
 from ..arabic_fluency import polish_msa_reply
 from ..auth import current_user
 from ..database import connect
-from ..ollama import _structured_llm_json
-from ..qr_svg import render_qr_svg
+from ..ollama import _structured_llm_json, generate_chat, requests_web_search, stream_chat
+from ..qr_svg import encode_qr_matrix, render_qr_png, render_qr_svg
+from ..shared_room_html import render_shared_room_html
 from ..telemetry import record_usage
+from ..web_search import search_duckduckgo
 
 router = APIRouter(tags=["features"])
 
@@ -747,16 +750,258 @@ def list_active_announcements() -> dict[str, Any]:
 
 
 # =====================================================================
-# 6. SHAREABLE PUBLIC CHAT LINKS + REAL QR CODE (#17)
+# 6. COLLABORATIVE SHARED CHAT ROOMS + WORKING QR CODE (#17)
 # =====================================================================
+_ROOM_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _room_lock(token: str) -> asyncio.Lock:
+    lock = _ROOM_LOCKS.get(token)
+    if lock is None:
+        lock = asyncio.Lock()
+        _ROOM_LOCKS[token] = lock
+    return lock
+
+
+def _request_public_base(http_request: Request) -> str:
+    configured = (app_config.settings.public_base_url or "").strip()
+    if configured:
+        return configured.rstrip("/")
+    base = str(http_request.base_url).rstrip("/")
+    proto = (http_request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto == "https" and base.startswith("http://"):
+        base = "https://" + base[len("http://") :]
+    return base
+
+
+def _resolve_owner_name(user: dict[str, Any], override: str = "") -> str:
+    clean = (override or "").strip()[:60]
+    if clean:
+        return clean
+    dn = str(user.get("display_name") or "").strip()
+    if dn:
+        return dn[:60]
+    email = str(user.get("email") or "").strip()
+    if "@" in email:
+        return email.split("@", 1)[0][:60]
+    return "صاحب المحادثة"
+
+
+def _normalize_shared_messages(
+    raw_messages: Any, owner_name: str
+) -> list[dict[str, Any]]:
+    if not isinstance(raw_messages, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_messages):
+        if not isinstance(item, dict):
+            continue
+        role = "assistant" if item.get("role") == "assistant" else "user"
+        content = str(item.get("content") or "")
+        default_sender = "Tobi • AI" if role == "assistant" else (owner_name or "صاحب المحادثة")
+        sender_name = str(item.get("sender_name") or default_sender).strip()[:60] or default_sender
+        default_role = "assistant" if role == "assistant" else "owner"
+        sender_role = str(item.get("sender_role") or default_role)
+        out.append(
+            {
+                "id": str(item.get("id") or f"m_{idx}"),
+                "role": role,
+                "content": content,
+                "sender_name": sender_name,
+                "sender_role": sender_role,
+                "is_note": bool(item.get("is_note", False)),
+                "reply_to_name": str(item.get("reply_to_name") or ""),
+                "created_at": str(item.get("created_at") or ""),
+            }
+        )
+    return out
+
+
+def _collect_participants(
+    messages: list[dict[str, Any]], owner_name: str
+) -> list[str]:
+    seen: list[str] = []
+    clean_owner = (owner_name or "").strip()
+    if clean_owner:
+        seen.append(clean_owner)
+    for m in messages:
+        if m.get("role") != "user":
+            continue
+        sname = str(m.get("sender_name") or "").strip()
+        if sname and sname not in seen:
+            seen.append(sname)
+    return seen
+
+
+def _qr_matrix_safe(share_url: str) -> list[list[bool]]:
+    try:
+        return encode_qr_matrix(share_url)
+    except Exception:
+        return []
+
+
+def _room_payload(
+    row: Any,
+    base: str,
+    *,
+    view_delta: int = 0,
+    include_qr_matrix: bool = True,
+) -> dict[str, Any]:
+    token = str(row["token"])
+    title = str(row["title"])
+    owner_name = str(_row_val(row, "owner_name", "") or "صاحب المحادثة")
+    allow_continue = bool(_row_val(row, "allow_continue", 1))
+    created_at = str(_row_val(row, "created_at", "") or "")
+    updated_at = str(_row_val(row, "updated_at", "") or created_at)
+    raw_msgs = json.loads(str(row["messages_json"] or "[]"))
+    messages = _normalize_shared_messages(raw_msgs, owner_name)
+    participants = _collect_participants(messages, owner_name)
+    share_url = f"{base}/s/{token}"
+    qr_png_url = f"{base}/s/{token}/qr.png"
+    qr_svg_url = f"{base}/s/{token}/qr.svg"
+    payload: dict[str, Any] = {
+        "id": str(_row_val(row, "id", "")),
+        "token": token,
+        "title": title,
+        "owner_name": owner_name,
+        "allow_continue": allow_continue,
+        "share_url": share_url,
+        "qr_url": qr_png_url,
+        "qr_png_url": qr_png_url,
+        "qr_svg_url": qr_svg_url,
+        "participants": participants,
+        "messages": messages,
+        "message_count": len(messages),
+        "view_count": int(_row_val(row, "view_count", 0) or 0) + view_delta,
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
+    if include_qr_matrix:
+        payload["qr_matrix"] = _qr_matrix_safe(share_url)
+    return payload
+
+
+def _collaborative_persona(title: str, owner_name: str, participants: list[str]) -> str:
+    team = "، ".join(participants) if participants else owner_name
+    return (
+        "COLLABORATIVE WORKSPACE MODE: You are Tobi AI assisting multiple teammates "
+        "(such as university project colleagues) together inside ONE shared conversation "
+        f"titled '{title}'. Active participants: {team}. "
+        "Each user turn begins with '[المشارك: Name]' showing who wrote that message. "
+        "Address the teammate by name briefly when helpful, build seamlessly on previous ideas "
+        "from ALL teammates as one unified team assistant, and keep formatting structured and clear."
+    )
+
+
+def _mirror_messages_to_owner_chat(
+    connection: Any,
+    *,
+    chat_id: str,
+    owner_user_id: str,
+    new_msgs: list[dict[str, Any]],
+    updated_at: str,
+) -> None:
+    chat_row = connection.execute(
+        "SELECT id FROM chats WHERE id = ? AND user_id = ?",
+        (chat_id, owner_user_id),
+    ).fetchone()
+    if chat_row is None:
+        return
+    for msg in new_msgs:
+        role = "assistant" if msg.get("role") == "assistant" else "user"
+        content = str(msg.get("content") or "")
+        sender_name = str(msg.get("sender_name") or "").strip()
+        if role == "user" and msg.get("sender_role") != "owner" and sender_name:
+            content = f"[{sender_name}]: {content}"
+        connection.execute(
+            "INSERT INTO messages(id, chat_id, user_id, role, content, emotion, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(msg.get("id") or uuid.uuid4()),
+                chat_id,
+                owner_user_id,
+                role,
+                content,
+                None if role == "user" else "helpful",
+                str(msg.get("created_at") or updated_at),
+            ),
+        )
+    connection.execute(
+        "UPDATE chats SET updated_at = ? WHERE id = ? AND user_id = ?",
+        (updated_at, chat_id, owner_user_id),
+    )
+
+
+async def _append_shared_room_messages(
+    token: str,
+    new_msgs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str], str]:
+    async with _room_lock(token):
+        now_iso = _utcnow_iso()
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT id, token, chat_id, user_id, title, messages_json, allow_continue, owner_name, created_at, updated_at "
+                "FROM shared_chats WHERE token = ? AND is_active = 1",
+                (token,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Shared link expired or revoked")
+            if not bool(_row_val(row, "allow_continue", 1)):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Collaborative replies are currently paused by the room owner",
+                )
+            owner_name = str(_row_val(row, "owner_name", "") or "صاحب المحادثة")
+            current = _normalize_shared_messages(
+                json.loads(str(row["messages_json"] or "[]")), owner_name
+            )
+            existing_ids = {m["id"] for m in current}
+            to_append = [m for m in new_msgs if m["id"] not in existing_ids]
+            combined = current + to_append
+            if len(combined) > 300:
+                combined = combined[-300:]
+            connection.execute(
+                "UPDATE shared_chats SET messages_json = ?, updated_at = ? WHERE token = ?",
+                (json.dumps(combined, ensure_ascii=False), now_iso, token),
+            )
+            if to_append:
+                _mirror_messages_to_owner_chat(
+                    connection,
+                    chat_id=str(row["chat_id"]),
+                    owner_user_id=str(row["user_id"]),
+                    new_msgs=to_append,
+                    updated_at=now_iso,
+                )
+            participants = _collect_participants(combined, owner_name)
+        return combined, participants, now_iso
+
+
 class ShareChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=15_000)
+    sender_name: str = Field(default="", max_length=60)
+    sender_role: str = Field(default="", max_length=30)
 
 
 class ShareChatRequest(BaseModel):
     title: str = Field(default="Tobi Conversation", max_length=200)
-    messages: list[ShareChatMessage] = Field(default_factory=list, max_length=120)
+    messages: list[ShareChatMessage] = Field(default_factory=list, max_length=200)
+    allow_continue: bool = True
+    sender_name: str = Field(default="", max_length=60)
+
+
+class UpdateShareChatRequest(BaseModel):
+    allow_continue: bool | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class SharedRoomPostRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=10_000)
+    sender_name: str = Field(default="زميل", max_length=60)
+    sender_id: str = Field(default="", max_length=80)
+    mode: Literal["fast", "deep"] = "fast"
+    translationLanguage: str | None = Field(default="Arabic", max_length=50)
+    ask_ai: bool = True
 
 
 @router.post("/chats/{chat_id}/share", status_code=201)
@@ -766,10 +1011,35 @@ def create_chat_share(
     payload: ShareChatRequest | None = None,
     user: dict[str, Any] = Depends(current_user),
 ) -> dict[str, Any]:
-    title = (payload.title if payload else "Tobi Conversation").strip()[:200]
-    msgs: list[dict[str, str]] = []
+    title = (payload.title if payload else "Tobi Conversation").strip()[:200] or "Tobi Conversation"
+    owner_name = _resolve_owner_name(
+        user, payload.sender_name if payload else ""
+    )
+    allow_continue = bool(payload.allow_continue) if payload is not None else True
+    ts = _utcnow_iso()
+    msgs: list[dict[str, Any]] = []
     if payload and payload.messages:
-        msgs = [{"role": m.role, "content": m.content} for m in payload.messages]
+        for idx, m in enumerate(payload.messages):
+            role = m.role
+            s_name = (
+                m.sender_name.strip()
+                or ("Tobi • AI" if role == "assistant" else owner_name)
+            )
+            s_role = m.sender_role.strip() or (
+                "assistant" if role == "assistant" else "owner"
+            )
+            msgs.append(
+                {
+                    "id": f"init_{idx}_{uuid.uuid4().hex[:6]}",
+                    "role": role,
+                    "content": m.content,
+                    "sender_name": s_name,
+                    "sender_role": s_role,
+                    "is_note": False,
+                    "reply_to_name": "",
+                    "created_at": ts,
+                }
+            )
     else:
         with connect() as connection:
             chat_row = connection.execute(
@@ -779,38 +1049,56 @@ def create_chat_share(
             if chat_row is not None:
                 title = str(chat_row["title"])
             db_msgs = connection.execute(
-                "SELECT role, content FROM messages WHERE chat_id = ? AND user_id = ? ORDER BY created_at",
+                "SELECT id, role, content, created_at FROM messages WHERE chat_id = ? AND user_id = ? ORDER BY created_at",
                 (chat_id, user["id"]),
             ).fetchall()
-            msgs = [{"role": str(m["role"]), "content": str(m["content"])} for m in db_msgs]
+            for m in db_msgs:
+                role = "assistant" if str(m["role"]) == "assistant" else "user"
+                msgs.append(
+                    {
+                        "id": str(m["id"]),
+                        "role": role,
+                        "content": str(m["content"]),
+                        "sender_name": "Tobi • AI" if role == "assistant" else owner_name,
+                        "sender_role": "assistant" if role == "assistant" else "owner",
+                        "is_note": False,
+                        "reply_to_name": "",
+                        "created_at": str(_row_val(m, "created_at", ts) or ts),
+                    }
+                )
     if not msgs:
         raise HTTPException(status_code=422, detail="No messages to share")
 
     token = secrets.token_urlsafe(8).replace("_", "-").replace("/", "")[:12]
     sid = str(uuid.uuid4())
-    ts = _utcnow_iso()
     with connect() as connection:
         connection.execute(
             """
-            INSERT INTO shared_chats(id, token, chat_id, user_id, title, messages_json, is_active, view_count, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)
+            INSERT INTO shared_chats(
+                id, token, chat_id, user_id, title, messages_json,
+                allow_continue, owner_name, updated_at, is_active, view_count, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
             """,
-            (sid, token, chat_id, user["id"], title, json.dumps(msgs, ensure_ascii=False), ts),
+            (
+                sid,
+                token,
+                chat_id,
+                user["id"],
+                title,
+                json.dumps(msgs, ensure_ascii=False),
+                int(allow_continue),
+                owner_name,
+                ts,
+                ts,
+            ),
         )
-    base = (app_config.settings.public_base_url or str(http_request.base_url)).rstrip("/")
-    share_url = f"{base}/s/{token}"
-    qr_url = f"{base}/s/{token}/qr.svg"
-    return {
-        "share": {
-            "id": sid,
-            "token": token,
-            "title": title,
-            "share_url": share_url,
-            "qr_url": qr_url,
-            "message_count": len(msgs),
-            "created_at": ts,
-        }
-    }
+        created_row = connection.execute(
+            "SELECT * FROM shared_chats WHERE id = ?", (sid,)
+        ).fetchone()
+    base = _request_public_base(http_request)
+    share_obj = _room_payload(created_row, base, include_qr_matrix=True)
+    return {"share": share_obj}
 
 
 @router.get("/chats/{chat_id}/shares")
@@ -819,11 +1107,11 @@ def list_chat_shares(
     http_request: Request,
     user: dict[str, Any] = Depends(current_user),
 ) -> dict[str, Any]:
-    base = (app_config.settings.public_base_url or str(http_request.base_url)).rstrip("/")
+    base = _request_public_base(http_request)
     with connect() as connection:
         rows = connection.execute(
             """
-            SELECT id, token, title, is_active, view_count, created_at
+            SELECT *
             FROM shared_chats WHERE chat_id = ? AND user_id = ? AND is_active = 1
             ORDER BY created_at DESC
             """,
@@ -831,18 +1119,46 @@ def list_chat_shares(
         ).fetchall()
     return {
         "shares": [
-            {
-                "id": str(r["id"]),
-                "token": str(r["token"]),
-                "title": str(r["title"]),
-                "share_url": f"{base}/s/{r['token']}",
-                "qr_url": f"{base}/s/{r['token']}/qr.svg",
-                "view_count": int(_row_val(r, "view_count", 0) or 0),
-                "created_at": str(_row_val(r, "created_at", "")),
-            }
+            _room_payload(r, base, include_qr_matrix=False)
             for r in rows
         ]
     }
+
+
+@router.patch("/shared/{token}")
+def update_shared_chat(
+    token: str,
+    payload: UpdateShareChatRequest,
+    http_request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    now_iso = _utcnow_iso()
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM shared_chats WHERE token = ? AND user_id = ? AND is_active = 1",
+            (token, user["id"]),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Shared link not found")
+        next_allow = (
+            int(payload.allow_continue)
+            if payload.allow_continue is not None
+            else int(_row_val(row, "allow_continue", 1))
+        )
+        next_title = (
+            payload.title.strip()[:200]
+            if payload.title is not None and payload.title.strip()
+            else str(row["title"])
+        )
+        connection.execute(
+            "UPDATE shared_chats SET allow_continue = ?, title = ?, updated_at = ? WHERE token = ? AND user_id = ?",
+            (next_allow, next_title, now_iso, token, user["id"]),
+        )
+        updated = connection.execute(
+            "SELECT * FROM shared_chats WHERE token = ?", (token,)
+        ).fetchone()
+    base = _request_public_base(http_request)
+    return {"share": _room_payload(updated, base, include_qr_matrix=True)}
 
 
 @router.delete("/shared/{token}")
@@ -861,85 +1177,323 @@ def revoke_shared_chat(
 
 
 @router.get("/shared/{token}")
-def get_shared_chat_json(token: str) -> dict[str, Any]:
+def get_shared_chat_json(
+    token: str,
+    http_request: Request,
+    poll: bool = Query(default=False),
+) -> dict[str, Any]:
     with connect() as connection:
         row = connection.execute(
-            "SELECT title, messages_json, view_count, created_at FROM shared_chats WHERE token = ? AND is_active = 1",
+            "SELECT * FROM shared_chats WHERE token = ? AND is_active = 1",
             (token,),
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Shared link expired or revoked")
-        connection.execute(
-            "UPDATE shared_chats SET view_count = view_count + 1 WHERE token = ?",
+        if not poll:
+            connection.execute(
+                "UPDATE shared_chats SET view_count = view_count + 1 WHERE token = ?",
+                (token,),
+            )
+    base = _request_public_base(http_request)
+    return _room_payload(
+        row,
+        base,
+        view_delta=0 if poll else 1,
+        include_qr_matrix=not poll,
+    )
+
+
+def _prepare_room_turn(
+    token: str,
+    payload: SharedRoomPostRequest,
+) -> tuple[dict[str, Any], list[dict[str, str]], str, str, dict[str, Any]]:
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM shared_chats WHERE token = ? AND is_active = 1",
             (token,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Shared link expired or revoked")
+    if not bool(_row_val(row, "allow_continue", 1)):
+        raise HTTPException(
+            status_code=403,
+            detail="Collaborative replies are currently paused by the room owner",
         )
-    return {
-        "title": str(row["title"]),
-        "messages": json.loads(str(row["messages_json"])),
-        "view_count": int(_row_val(row, "view_count", 0) or 0) + 1,
-        "created_at": str(_row_val(row, "created_at", "")),
+    owner_name = str(_row_val(row, "owner_name", "") or "صاحب المحادثة")
+    sender_name = payload.sender_name.strip()[:60] or "زميل"
+    sender_role = "owner" if sender_name == owner_name else "collaborator"
+    existing = _normalize_shared_messages(
+        json.loads(str(row["messages_json"] or "[]")), owner_name
+    )
+    history: list[dict[str, str]] = []
+    for item in existing[-30:]:
+        if item.get("role") == "assistant":
+            history.append({"role": "assistant", "content": str(item.get("content") or "")})
+        else:
+            who = str(item.get("sender_name") or owner_name)
+            history.append(
+                {
+                    "role": "user",
+                    "content": f"[المشارك: {who}] {item.get('content') or ''}",
+                }
+            )
+    participants = _collect_participants(existing, owner_name)
+    if sender_name not in participants:
+        participants.append(sender_name)
+    persona = _collaborative_persona(str(row["title"]), owner_name, participants)
+    if payload.mode == "deep":
+        persona += (
+            "\n\nResponse mode: DEEP REASONING. Think carefully through edge cases, "
+            "present structured steps, and give thorough actionable detail."
+        )
+    user_msg_obj = {
+        "id": str(uuid.uuid4()),
+        "role": "user",
+        "content": payload.message.strip(),
+        "sender_name": sender_name,
+        "sender_role": sender_role,
+        "is_note": not payload.ask_ai,
+        "reply_to_name": "",
+        "created_at": _utcnow_iso(),
     }
+    return dict(row), history, persona, sender_name, user_msg_obj
+
+
+@router.post("/shared/{token}/messages", status_code=201)
+async def post_shared_room_message(
+    token: str,
+    payload: SharedRoomPostRequest,
+) -> dict[str, Any]:
+    row_dict, history, persona, sender_name, user_msg_obj = _prepare_room_turn(
+        token, payload
+    )
+    combined, participants, updated_at = await _append_shared_room_messages(
+        token, [user_msg_obj]
+    )
+    if not payload.ask_ai:
+        return {
+            "translation": "",
+            "emotion": "helpful",
+            "user_message": user_msg_obj,
+            "ai_message": None,
+            "messages": combined,
+            "participants": participants,
+            "updated_at": updated_at,
+        }
+
+    prompt_for_ai = f"[المشارك: {sender_name}] {user_msg_obj['content']}"
+    context = (
+        await search_duckduckgo(user_msg_obj["content"])
+        if requests_web_search(user_msg_obj["content"])
+        else ""
+    )
+    raw = await generate_chat(
+        prompt_for_ai,
+        history,
+        payload.translationLanguage,
+        context,
+        persona_instructions=persona,
+    )
+    reply_text = polish_msa_reply(
+        str(raw.get("translation") or "").strip(),
+        payload.translationLanguage,
+    )
+    emotion = str(raw.get("emotion") or "helpful")
+    record_usage(
+        user_id=str(row_dict.get("user_id") or ""),
+        requests=1,
+        tokens_est=max(20, (len(user_msg_obj["content"]) + len(reply_text)) // 3),
+    )
+    ai_msg_obj = {
+        "id": str(uuid.uuid4()),
+        "role": "assistant",
+        "content": reply_text,
+        "sender_name": "Tobi • AI",
+        "sender_role": "assistant",
+        "is_note": False,
+        "reply_to_name": sender_name,
+        "created_at": _utcnow_iso(),
+    }
+    combined, participants, updated_at = await _append_shared_room_messages(
+        token, [ai_msg_obj]
+    )
+    return {
+        "translation": reply_text,
+        "emotion": emotion,
+        "user_message": user_msg_obj,
+        "ai_message": ai_msg_obj,
+        "messages": combined,
+        "participants": participants,
+        "updated_at": updated_at,
+    }
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@router.post("/shared/{token}/messages/stream")
+async def stream_shared_room_message(
+    token: str,
+    payload: SharedRoomPostRequest,
+) -> StreamingResponse:
+    row_dict, history, persona, sender_name, user_msg_obj = _prepare_room_turn(
+        token, payload
+    )
+    combined, participants, updated_at = await _append_shared_room_messages(
+        token, [user_msg_obj]
+    )
+
+    async def event_gen():
+        yield _sse(
+            "start",
+            {
+                "token": token,
+                "user_message": user_msg_obj,
+                "participants": participants,
+            },
+        )
+        if not payload.ask_ai:
+            yield _sse(
+                "done",
+                {
+                    "translation": "",
+                    "emotion": "helpful",
+                    "messages": combined,
+                    "participants": participants,
+                    "updated_at": updated_at,
+                },
+            )
+            return
+
+        try:
+            if payload.mode == "deep":
+                yield _sse(
+                    "thinking",
+                    {"label": "يحلل مشاركة الفريق ويفكر بعمق..."},
+                )
+            prompt_for_ai = f"[المشارك: {sender_name}] {user_msg_obj['content']}"
+            context = (
+                await search_duckduckgo(user_msg_obj["content"])
+                if requests_web_search(user_msg_obj["content"])
+                else ""
+            )
+            chunks: list[str] = []
+            async for tok in stream_chat(
+                prompt_for_ai,
+                history,
+                payload.translationLanguage,
+                context,
+                persona_instructions=persona,
+            ):
+                chunks.append(tok)
+                yield _sse("delta", {"token": tok})
+
+            full_text = polish_msa_reply(
+                "".join(chunks).strip(), payload.translationLanguage
+            )
+            if not full_text:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Empty streaming response from AI.",
+                )
+            record_usage(
+                user_id=str(row_dict.get("user_id") or ""),
+                requests=1,
+                tokens_est=max(20, (len(user_msg_obj["content"]) + len(full_text)) // 3),
+            )
+            ai_msg_obj = {
+                "id": str(uuid.uuid4()),
+                "role": "assistant",
+                "content": full_text,
+                "sender_name": "Tobi • AI",
+                "sender_role": "assistant",
+                "is_note": False,
+                "reply_to_name": sender_name,
+                "created_at": _utcnow_iso(),
+            }
+            next_msgs, next_participants, next_updated = await _append_shared_room_messages(
+                token, [ai_msg_obj]
+            )
+            yield _sse(
+                "done",
+                {
+                    "translation": full_text,
+                    "emotion": "helpful",
+                    "ai_message": ai_msg_obj,
+                    "messages": next_msgs,
+                    "participants": next_participants,
+                    "updated_at": next_updated,
+                },
+            )
+        except HTTPException as exc:
+            detail = exc.detail
+            msg = detail.get("message") if isinstance(detail, dict) else str(detail)
+            yield _sse("error", {"status": exc.status_code, "message": msg})
+        except Exception as exc:
+            yield _sse("error", {"status": 502, "message": f"Streaming error: {exc}"})
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/s/{token}/qr.svg", include_in_schema=False)
 def get_shared_chat_qr(token: str, http_request: Request) -> Response:
-    base = (app_config.settings.public_base_url or str(http_request.base_url)).rstrip("/")
+    base = _request_public_base(http_request)
     share_url = f"{base}/s/{token}"
     svg = render_qr_svg(share_url)
     return Response(content=svg, media_type="image/svg+xml")
 
 
+@router.get("/s/{token}/qr.png", include_in_schema=False)
+def get_shared_chat_qr_png(token: str, http_request: Request) -> Response:
+    base = _request_public_base(http_request)
+    share_url = f"{base}/s/{token}"
+    png = render_qr_png(share_url)
+    return Response(content=png, media_type="image/png")
+
+
 @router.get("/s/{token}", response_class=HTMLResponse, include_in_schema=False)
-def get_shared_chat_html(token: str) -> HTMLResponse:
+def get_shared_chat_html(token: str, http_request: Request) -> HTMLResponse:
     with connect() as connection:
         row = connection.execute(
-            "SELECT title, messages_json, view_count, created_at FROM shared_chats WHERE token = ? AND is_active = 1",
+            "SELECT * FROM shared_chats WHERE token = ? AND is_active = 1",
             (token,),
         ).fetchone()
         if row is None:
             return HTMLResponse(
-                "<h2 style='font-family:sans-serif;text-align:center;padding:60px'>Link not found or revoked</h2>",
+                """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8" />
+                <meta name="viewport" content="width=device-width,initial-scale=1" />
+                <title>الرابط غير متاح • Tobi AI</title></head>
+                <body style="margin:0;background:#131314;color:#E3E3E3;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center;">
+                <div style="max-width:420px;background:#1E1F20;border:1px solid #3C4043;border-radius:24px;padding:28px;">
+                <h2 style="margin:0 0 8px;">رابط المحادثة غير موجود أو تم إلغاؤه</h2>
+                <p style="margin:0;color:#9AA0A6;font-size:14px;">اطلب من زميلك إنشاء رابط ومشاركة QR جديدة من تطبيق توبي.</p>
+                </div></body></html>""",
                 status_code=404,
             )
         connection.execute(
             "UPDATE shared_chats SET view_count = view_count + 1 WHERE token = ?",
             (token,),
         )
-    title = html.escape(str(row["title"]))
-    msgs = json.loads(str(row["messages_json"]))
-    bubbles = []
-    for m in msgs:
-        is_user = m.get("role") == "user"
-        body = html.escape(str(m.get("content", ""))).replace("\n", "<br>")
-        cls = "user" if is_user else "ai"
-        label = "أنت" if is_user else "Tobi • AI"
-        bubbles.append(f'<div class="bubble {cls}"><div class="who">{label}</div><div class="txt">{body}</div></div>')
+    owner_name = str(_row_val(row, "owner_name", "") or "صاحب المحادثة")
+    messages = _normalize_shared_messages(
+        json.loads(str(row["messages_json"] or "[]")), owner_name
+    )
+    participants = _collect_participants(messages, owner_name)
+    base = _request_public_base(http_request)
     return HTMLResponse(
-        f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>{title} • Tobi AI</title>
-  <style>
-    body{{margin:0;padding:24px;background:#070b14;color:#f1f5f9;font-family:"Segoe UI",system-ui,sans-serif;}}
-    .wrap{{max-width:760px;margin:0 auto;}}
-    .hdr{{padding:20px;border-radius:22px;background:linear-gradient(135deg,rgba(56,189,248,.16),rgba(99,102,241,.14));border:1px solid rgba(148,163,184,.2);margin-bottom:18px;}}
-    .hdr h1{{margin:0 0 6px;font-size:20px;}}
-    .meta{{font-size:12px;color:#94a3b8;}}
-    .bubble{{padding:14px 16px;border-radius:18px;margin-bottom:12px;border:1px solid rgba(148,163,184,.16);line-height:1.7;}}
-    .bubble.user{{background:#172554;margin-inline-start:48px;}}
-    .bubble.ai{{background:#0f172a;margin-inline-end:24px;}}
-    .who{{font-size:11px;font-weight:700;color:#7dd3fc;margin-bottom:5px;}}
-    .foot{{text-align:center;color:#64748b;font-size:12px;margin-top:24px;}}
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <div class="hdr"><h1>{title}</h1><div class="meta">محادثة مشاركة عبر Tobi • AI</div></div>
-    {''.join(bubbles)}
-    <div class="foot">Powered by Tobi • AI</div>
-  </div>
-</body>
-</html>"""
+        render_shared_room_html(
+            token=token,
+            title=str(row["title"]),
+            owner_name=owner_name,
+            allow_continue=bool(_row_val(row, "allow_continue", 1)),
+            messages=messages,
+            participants=participants,
+            updated_at=str(_row_val(row, "updated_at", "") or _row_val(row, "created_at", "")),
+            base_url=base,
+        )
     )

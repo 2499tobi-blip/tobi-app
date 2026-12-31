@@ -201,6 +201,9 @@ def initialize_database(path: Path | None = None) -> None:
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 title TEXT NOT NULL,
                 messages_json TEXT NOT NULL DEFAULT '[]',
+                allow_continue INTEGER NOT NULL DEFAULT 1,
+                owner_name TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT '',
                 is_active INTEGER NOT NULL DEFAULT 1,
                 view_count INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
@@ -285,6 +288,15 @@ def initialize_database(path: Path | None = None) -> None:
             connection.execute(
                 "ALTER TABLE user_feedback ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''"
             )
+            connection.execute(
+                "ALTER TABLE shared_chats ADD COLUMN IF NOT EXISTS allow_continue INTEGER NOT NULL DEFAULT 1"
+            )
+            connection.execute(
+                "ALTER TABLE shared_chats ADD COLUMN IF NOT EXISTS owner_name TEXT NOT NULL DEFAULT ''"
+            )
+            connection.execute(
+                "ALTER TABLE shared_chats ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''"
+            )
         else:
             user_columns = {
                 row["name"]
@@ -355,6 +367,22 @@ def initialize_database(path: Path | None = None) -> None:
             if "updated_at" not in feedback_columns:
                 connection.execute(
                     "ALTER TABLE user_feedback ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
+                )
+            shared_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(shared_chats)")
+            }
+            if "allow_continue" not in shared_columns:
+                connection.execute(
+                    "ALTER TABLE shared_chats ADD COLUMN allow_continue INTEGER NOT NULL DEFAULT 1"
+                )
+            if "owner_name" not in shared_columns:
+                connection.execute(
+                    "ALTER TABLE shared_chats ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''"
+                )
+            if "updated_at" not in shared_columns:
+                connection.execute(
+                    "ALTER TABLE shared_chats ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"
                 )
         connection.commit()
     finally:
