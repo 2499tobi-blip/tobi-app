@@ -772,23 +772,30 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AiGlassSidebar),
+        matching: find.text('رفع PDF أو ملف'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AiGlassSidebar),
         matching: find.text('تعديل الصور'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.descendant(
         of: find.byType(AiGlassSidebar),
         matching: find.text('تعديل الفيديوهات'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.descendant(
         of: find.byType(AiGlassSidebar),
-        matching: find.text('أدوات الملفات وPDF'),
+        matching: find.text('غرفة مشروع مشتركة'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.descendant(
@@ -970,6 +977,10 @@ void main() {
 
     expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
 
+    // Open side drawer to launch Photo editing directly from navigation menu.
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('تعديل الصور').last);
     await tester.pumpAndSettle();
 
@@ -984,7 +995,6 @@ void main() {
 
     // Still right inside Chat workspace after closing modal.
     expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
-    expect(find.text('تعديل الفيديوهات'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

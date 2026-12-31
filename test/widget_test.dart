@@ -22,10 +22,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
-    expect(find.text('تعديل الصور'), findsOneWidget);
-    expect(find.text('تعديل الفيديوهات'), findsOneWidget);
+    expect(find.text('تعديل الصور'), findsNothing);
+    expect(find.text('تعديل الفيديوهات'), findsNothing);
     expect(find.text('تعديل صور وفيديو'), findsNothing);
     expect(find.byType(GlassBottomDock), findsOneWidget);
+    expect(find.text('الغرفة'), findsOneWidget);
     expect(find.text('إضافة شخصية'), findsNothing);
     expect(find.text('الشخصيات'), findsNothing);
     expect(tester.takeException(), isNull);

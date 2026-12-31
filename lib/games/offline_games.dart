@@ -338,7 +338,7 @@ class _OfflineGamesHubScreenState extends State<OfflineGamesHubScreen> {
                       maxCrossAxisExtent: 260,
                       mainAxisSpacing: 14,
                       crossAxisSpacing: 14,
-                      childAspectRatio: 1.12,
+                      mainAxisExtent: 174,
                     ),
                     itemCount: games.length,
                     itemBuilder: (context, index) {
@@ -472,35 +472,37 @@ class _ArcadeHeroBanner extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 14),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isEnglish ? 'Tobi Offline Arcade' : 'صالة ألعاب توبي الأوفلاين',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEnglish ? 'Tobi Offline Arcade' : 'صالة ألعاب توبي الأوفلاين',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      isOffline
-                          ? (isEnglish
-                              ? 'You are offline — all 10 games run smoothly without internet.'
-                              : 'أنت غير متصل حالياً — جميع الألعاب العشر تعمل بكفاءة دون إنترنت.')
-                          : (isEnglish
-                              ? '10 lightweight, fast games ready to play anytime, even offline.'
-                              : '10 ألعاب سريعة وممتعة جاهزة للعب في أي وقت، حتى دون اتصال بالإنترنت.'),
-                      style: TextStyle(
-                        color: palette.textMuted,
-                        fontSize: 12.6,
-                        height: 1.4,
+                      const SizedBox(height: 4),
+                      Text(
+                        isOffline
+                            ? (isEnglish
+                                ? 'You are offline — all 10 games run smoothly without internet.'
+                                : 'أنت غير متصل حالياً — جميع الألعاب العشر تعمل بكفاءة دون إنترنت.')
+                            : (isEnglish
+                                ? '10 lightweight, fast games ready to play anytime, even offline.'
+                                : '10 ألعاب سريعة وممتعة جاهزة للعب في أي وقت، حتى دون اتصال بالإنترنت.'),
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 12.6,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -831,46 +833,51 @@ class _ArcadeGameCardState extends State<_ArcadeGameCard> {
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _hovered
-                                    ? accent
-                                    : accent.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    widget.isEnglish ? 'Play' : 'العب الآن',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: _hovered
-                                          ? (accent.computeLuminance() > 0.45
-                                              ? const Color(0xFF0A192F)
-                                              : Colors.white)
-                                          : accent,
-                                    ),
+                            Flexible(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _hovered
+                                      ? accent
+                                      : accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        widget.isEnglish ? 'Play' : 'العب الآن',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: _hovered
+                                              ? (accent.computeLuminance() > 0.45
+                                                  ? const Color(0xFF0A192F)
+                                                  : Colors.white)
+                                              : accent,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        widget.isEnglish
+                                            ? Icons.arrow_forward_rounded
+                                            : Icons.arrow_back_rounded,
+                                        size: 13,
+                                        color: _hovered
+                                            ? (accent.computeLuminance() > 0.45
+                                                ? const Color(0xFF0A192F)
+                                                : Colors.white)
+                                            : accent,
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    widget.isEnglish
-                                        ? Icons.arrow_forward_rounded
-                                        : Icons.arrow_back_rounded,
-                                    size: 13,
-                                    color: _hovered
-                                        ? (accent.computeLuminance() > 0.45
-                                            ? const Color(0xFF0A192F)
-                                            : Colors.white)
-                                        : accent,
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ],

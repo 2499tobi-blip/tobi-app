@@ -548,13 +548,6 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     });
   }
 
-  void _useSuggestion(String text) {
-    _messageController.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
   KeyEventResult _handleComposerKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -643,11 +636,18 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           onRun: () => _switchTab(3, navId: 'games'),
         ),
         CommandPaletteAction(
+          id: 'team',
+          titleAr: 'غرفة المشروع المشتركة',
+          titleEn: 'Shared Team Room',
+          icon: Icons.groups_rounded,
+          onRun: () => _switchTab(4, navId: 'team'),
+        ),
+        CommandPaletteAction(
           id: 'settings',
           titleAr: 'الإعدادات والخطوط',
           titleEn: 'Settings & Fonts',
           icon: Icons.tune_rounded,
-          onRun: () => _switchTab(4, navId: 'settings'),
+          onRun: () => _switchTab(5, navId: 'settings'),
         ),
         CommandPaletteAction(
           id: 'memory',
@@ -1038,7 +1038,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 
   void _switchTab(int index, {String? navId}) {
-    final target = index.clamp(0, 4);
+    final target = index.clamp(0, 5);
     DisplayRateController.instance.notifyInteraction();
     final resolvedId = navId ??
         switch (target) {
@@ -1046,6 +1046,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           1 => 'studio',
           2 => 'tutor',
           3 => 'games',
+          4 => 'team',
           _ => 'settings',
         };
     setState(() {
@@ -2527,6 +2528,12 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         accentColor: const Color(0xFFF5B841),
       ),
       BottomDockItem(
+        id: 'team',
+        icon: Icons.groups_rounded,
+        label: en ? 'Team' : 'الغرفة',
+        accentColor: const Color(0xFF38BDF8),
+      ),
+      BottomDockItem(
         id: 'settings',
         icon: Icons.tune_rounded,
         label: en ? 'Settings' : 'الإعدادات',
@@ -2566,6 +2573,30 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         onTap: () => goAction('join_room', _joinSharedRoomByPrompt),
       ),
       SidebarNavItem(
+        id: 'attach_file',
+        icon: Icons.upload_file_rounded,
+        label: en ? 'Upload PDF or file' : 'رفع PDF أو ملف',
+        section: en ? 'Tools' : 'الأدوات',
+        accentColor: const Color(0xFF38BDF8),
+        onTap: () => goAction('attach_file', _pickAndAttachAnyFile),
+      ),
+      SidebarNavItem(
+        id: 'edit_image',
+        icon: Icons.auto_fix_high_rounded,
+        label: en ? 'Edit Photos' : 'تعديل الصور',
+        section: en ? 'Tools' : 'الأدوات',
+        accentColor: const Color(0xFFA78BFA),
+        onTap: () => goAction('edit_image', () => _openDirectMediaEditor(isVideo: false)),
+      ),
+      SidebarNavItem(
+        id: 'edit_video',
+        icon: Icons.video_library_rounded,
+        label: en ? 'Edit Videos' : 'تعديل الفيديوهات',
+        section: en ? 'Tools' : 'الأدوات',
+        accentColor: const Color(0xFF2DD4BF),
+        onTap: () => goAction('edit_video', () => _openDirectMediaEditor(isVideo: true)),
+      ),
+      SidebarNavItem(
         id: 'tutor',
         icon: Icons.school_rounded,
         label: en ? 'Private Tutor' : 'الأستاذ الخصوصي',
@@ -2596,7 +2627,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         label: en ? 'Settings' : 'الإعدادات',
         section: en ? 'Controls' : 'التحكم والصوت',
         accentColor: const Color(0xFFA78BFA),
-        onTap: () => goTab(4, 'settings'),
+        onTap: () => goTab(5, 'settings'),
       ),
     ];
   }
@@ -2656,45 +2687,52 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: surfaceColors.surface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: surfaceColors.hairline.withValues(alpha: 0.7),
+                    if (MediaQuery.sizeOf(context).width >= 520) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: surfaceColors.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: surfaceColors.hairline.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _offlineDetected
+                                      ? const Color(0xFFFDD663)
+                                      : GeminiPalette.green,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _savingMessage
+                                      ? (en ? 'Typing...' : 'يكتب...')
+                                      : (_isRecording
+                                          ? (en ? 'Listening...' : 'يستمع إليك...')
+                                          : (en ? 'English' : 'العربية الفصحى')),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: surfaceColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _offlineDetected
-                                  ? const Color(0xFFFDD663)
-                                  : GeminiPalette.green,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            _savingMessage
-                                ? (en ? 'Typing...' : 'يكتب...')
-                                : (_isRecording
-                                    ? (en ? 'Listening...' : 'يستمع إليك...')
-                                    : (en ? 'English' : 'العربية الفصحى')),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: surfaceColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                   ],
                 ),
             actions: [
@@ -2742,19 +2780,20 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                   color: surfaceColors.textSecondary,
                 ),
               ),
-              IconButton(
-                tooltip: en
-                    ? 'AI Voice (${voice.localizedName(true)})'
-                    : 'اختيار صوت الذكاء الاصطناعي (${voice.name})',
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-                onPressed: _openVoiceSettings,
-                icon: Icon(
-                  Icons.record_voice_over_rounded,
-                  size: 20,
-                  color: surfaceColors.textSecondary,
+              if (MediaQuery.sizeOf(context).width >= 480)
+                IconButton(
+                  tooltip: en
+                      ? 'AI Voice (${voice.localizedName(true)})'
+                      : 'اختيار صوت الذكاء الاصطناعي (${voice.name})',
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  onPressed: _openVoiceSettings,
+                  icon: Icon(
+                    Icons.record_voice_over_rounded,
+                    size: 20,
+                    color: surfaceColors.textSecondary,
+                  ),
                 ),
-              ),
               if (!_isGuest)
                 IconButton(
                   tooltip: en
@@ -2770,32 +2809,33 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     color: GeminiPalette.textSecondary,
                   ),
                 ),
-              IconButton(
-                tooltip: _autoSpeak
-                    ? (en ? 'Mute auto-speak' : 'إيقاف النطق التلقائي')
-                    : (en
-                        ? 'Auto-speak replies'
-                        : 'تشغيل الردود صوتيًا تلقائيًا'),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-                onPressed: () async {
-                  final next = !_autoSpeak;
-                  setState(() => _autoSpeak = next);
-                  if (!next) await _stopSpeaking();
-                  try {
-                    await _voiceStore.saveAutoSpeak(next);
-                  } catch (_) {}
-                },
-                icon: Icon(
-                  _autoSpeak
-                      ? Icons.volume_up_rounded
-                      : Icons.volume_off_outlined,
-                  size: 20,
-                  color: _autoSpeak
-                      ? GeminiPalette.blueAccent
-                      : GeminiPalette.textMuted,
+              if (MediaQuery.sizeOf(context).width >= 480)
+                IconButton(
+                  tooltip: _autoSpeak
+                      ? (en ? 'Mute auto-speak' : 'إيقاف النطق التلقائي')
+                      : (en
+                          ? 'Auto-speak replies'
+                          : 'تشغيل الردود صوتيًا تلقائيًا'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  onPressed: () async {
+                    final next = !_autoSpeak;
+                    setState(() => _autoSpeak = next);
+                    if (!next) await _stopSpeaking();
+                    try {
+                      await _voiceStore.saveAutoSpeak(next);
+                    } catch (_) {}
+                  },
+                  icon: Icon(
+                    _autoSpeak
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_outlined,
+                    size: 20,
+                    color: _autoSpeak
+                        ? GeminiPalette.blueAccent
+                        : GeminiPalette.textMuted,
+                  ),
                 ),
-              ),
               ...(_isGuest ? _guestAccountActions() : _signedInAccountActions()),
             ],
           ),
@@ -2879,7 +2919,10 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                           ),
                         ),
                       Expanded(
-                        child: _messages.isEmpty && !_savingMessage
+                        child: (_messages.isEmpty &&
+                                _activeSharedRoom == null &&
+                                (_isGuest || _selectedChatId == null) &&
+                                !_savingMessage)
                             ? _buildWelcome()
                             : _buildConversation(),
                       ),
@@ -2897,6 +2940,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         1 => 'studio',
                         2 => 'tutor',
                         3 => 'games',
+                        4 => 'team',
                         _ => 'settings',
                       };
                       setState(() {
@@ -2926,6 +2970,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         embedded: true,
                         isOffline: _offlineDetected,
                       ),
+                      _buildTeamRoomTab(context),
                       _buildSettingsTab(context),
                     ],
                   );
@@ -3076,6 +3121,38 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     ),
                     const SizedBox(height: 10),
                     for (final entry in <(IconData, String, VoidCallback)>[
+                      (
+                        Icons.groups_rounded,
+                        en ? 'Join Team Room' : 'غرفة مشروع مشتركة',
+                        () {
+                          Navigator.pop(context);
+                          _joinSharedRoomByPrompt();
+                        },
+                      ),
+                      (
+                        Icons.upload_file_rounded,
+                        en ? 'Upload PDF or file' : 'رفع PDF أو ملف',
+                        () {
+                          Navigator.pop(context);
+                          _pickAndAttachAnyFile();
+                        },
+                      ),
+                      (
+                        Icons.auto_fix_high_rounded,
+                        en ? 'Edit Photos' : 'تعديل الصور',
+                        () {
+                          Navigator.pop(context);
+                          _openDirectMediaEditor(isVideo: false);
+                        },
+                      ),
+                      (
+                        Icons.video_library_rounded,
+                        en ? 'Edit Videos' : 'تعديل الفيديوهات',
+                        () {
+                          Navigator.pop(context);
+                          _openDirectMediaEditor(isVideo: true);
+                        },
+                      ),
                       (
                         Icons.sports_esports_rounded,
                         en ? 'Offline Games (10)' : 'ألعاب أوفلاين (10 ألعاب)',
@@ -3621,56 +3698,11 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     final palette = TobiSurfaceColors.of(prefs.isLightMode);
     final isLight = palette.isLight;
 
-    final cards = [
-      (
-        icon: Icons.upload_file_rounded,
-        title: en ? 'Upload PDF or file' : 'رفع PDF أو ملف',
-        sub: en ? 'Read, summarize & ask (RAG)' : 'قراءة وتلخيص وسؤال الملفات',
-        accent: const Color(0xFF38BDF8),
-        onTap: _pickAndAttachAnyFile,
-      ),
-      (
-        icon: Icons.auto_fix_high_rounded,
-        title: en ? 'Edit Photos' : 'تعديل الصور',
-        sub: en ? 'AI filters, HD & background' : 'فلاتر ذكية وعزل الخلفية',
-        accent: const Color(0xFFA78BFA),
-        onTap: () => _openDirectMediaEditor(isVideo: false),
-      ),
-      (
-        icon: Icons.video_library_rounded,
-        title: en ? 'Edit Videos' : 'تعديل الفيديوهات',
-        sub: en ? 'Visual trim, speed & compress' : 'قص مرئي وسرعة وضغط',
-        accent: const Color(0xFF2DD4BF),
-        onTap: () => _openDirectMediaEditor(isVideo: true),
-      ),
-      (
-        icon: Icons.school_rounded,
-        title: en ? 'Private Tutor' : 'الأستاذ الخصوصي',
-        sub: en ? 'Lessons, quizzes & flashcards' : 'شروحات واختبارات واستذكار',
-        accent: const Color(0xFF34D399),
-        onTap: () => _switchTab(2, navId: 'tutor'),
-      ),
-      (
-        icon: Icons.sports_esports_rounded,
-        title: en ? '10 Offline Games' : '10 ألعاب أوفلاين',
-        sub: en ? 'Play anytime with zero data' : 'العب في أي وقت دون إنترنت',
-        accent: const Color(0xFFF59E0B),
-        onTap: () => _switchTab(3, navId: 'games'),
-      ),
-      (
-        icon: Icons.groups_rounded,
-        title: en ? 'Join Team Chat' : 'انضمام لغرفة مشتركة',
-        sub: en ? 'Work with teammates & Tobi' : 'محادثة جماعية واحدة مع توبي',
-        accent: const Color(0xFF60A5FA),
-        onTap: _joinSharedRoomByPrompt,
-      ),
-    ];
-
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 740),
+          constraints: const BoxConstraints(maxWidth: 640),
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
             duration: const Duration(milliseconds: 380),
@@ -3717,14 +3749,17 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       const Icon(Icons.auto_awesome_rounded,
                           size: 13, color: Color(0xFF38BDF8)),
                       const SizedBox(width: 6),
-                      Text(
-                        en ? 'Your Smart AI Workspace' : 'مساحة عملك الذكية المتكاملة',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: isLight
-                              ? const Color(0xFF0369A1)
-                              : const Color(0xFFBAE6FD),
+                      Flexible(
+                        child: Text(
+                          en ? 'Your Smart AI Workspace' : 'مساحة عملك الذكية المتكاملة',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isLight
+                                ? const Color(0xFF0369A1)
+                                : const Color(0xFFBAE6FD),
+                          ),
                         ),
                       ),
                     ],
@@ -3776,124 +3811,6 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     fontSize: 16.5,
                     fontWeight: FontWeight.w500,
                     height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 26),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 460;
-                    final cardW = compact
-                        ? constraints.maxWidth
-                        : (constraints.maxWidth >= 660
-                            ? (constraints.maxWidth - 24) / 3
-                            : (constraints.maxWidth - 12) / 2);
-                    return Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        for (final (i, c) in cards.indexed)
-                          FadeSlideIn(
-                            delay: Duration(milliseconds: 70 * i),
-                            child: SizedBox(
-                              width: cardW,
-                              child: _WelcomeStudioCard(
-                                icon: c.icon,
-                                title: c.title,
-                                subtitle: c.sub,
-                                accent: c.accent,
-                                palette: palette,
-                                onTap: c.onTap,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 22),
-                FadeSlideIn(
-                  delay: const Duration(milliseconds: 420),
-                  offset: const Offset(0, 10),
-                  child: Column(
-                    children: [
-                      Text(
-                        en ? 'Try asking' : 'جرّب أن تسأل',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          for (final s in (en
-                              ? const [
-                                  'Summarize a long text in 5 bullets',
-                                  'Explain a hard idea simply',
-                                  'Help me write a formal email',
-                                  'Plan my study week',
-                                ]
-                              : const [
-                                  'لخّص لي نصاً طويلاً في 5 نقاط',
-                                  'اشرح لي فكرة صعبة ببساطة',
-                                  'ساعدني في كتابة بريد رسمي',
-                                  'ضع لي خطة مذاكرة لأسبوع',
-                                ]))
-                            PressScale(
-                              child: Material(
-                                color: palette.surfaceHigh,
-                                shape: StadiumBorder(
-                                  side: BorderSide(color: palette.hairline),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: () => _useSuggestion(s),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 15,
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.auto_awesome_outlined,
-                                          size: 14,
-                                          color: _accentColor.withValues(alpha: 0.9),
-                                        ),
-                                        const SizedBox(width: 7),
-                                        Flexible(
-                                          child: Text(
-                                            s,
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              height: 1.45,
-                                              color: palette.textPrimary,
-                                            ),
-                                            textHeightBehavior:
-                                                const TextHeightBehavior(
-                                              applyHeightToFirstAscent: true,
-                                              applyHeightToLastDescent: true,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
                   ),
                 ),
               ],
@@ -5334,16 +5251,16 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             opacity: 1.0,
             borderOpacity: _isRecording ? 0.85 : 0.78,
             padding: const EdgeInsetsDirectional.only(
-                start: 18, end: 8, top: 8, bottom: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Focus(
-                    onKeyEvent: _handleComposerKey,
-                    child: TextField(
+                start: 16, end: 10, top: 8, bottom: 8),
+            child: LayoutBuilder(
+              builder: (context, composerBox) {
+                final palette = TobiSurfaceColors.of(
+                    AppPreferencesController.instance.isLightMode);
+                final textField = Focus(
+                  onKeyEvent: _handleComposerKey,
+                  child: TextField(
                     controller: _messageController,
-                    style: TextStyle(color: TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textPrimary),
+                    style: TextStyle(color: palette.textPrimary),
                     minLines: 1,
                     maxLines: 5,
                     textInputAction: TextInputAction.newline,
@@ -5351,40 +5268,38 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       hintText: AppPreferencesController.instance.isEnglish
                           ? 'Type or talk to Tobi...'
                           : 'اكتب أو تحدّث مع توبي بالعربية الفصحى...',
-                      hintStyle: TextStyle(color: TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textMuted),
+                      hintStyle: TextStyle(color: palette.textMuted),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       filled: false,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                     onSubmitted: (_) => _sendMessage(),
                   ),
-                  ),
-                ),
-                const SizedBox(width: 2),
-                IconButton(
+                );
+                final attachBtn = IconButton(
                   tooltip: AppPreferencesController.instance.isEnglish
                       ? 'Upload PDF or any file'
                       : 'رفع PDF أو أي ملف للشات',
                   visualDensity: VisualDensity.compact,
                   color: _attachedFileName != null
                       ? _accentColor
-                      : TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textSecondary,
+                      : palette.textSecondary,
                   onPressed: _savingMessage ? null : _pickAndAttachAnyFile,
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
-                ),
-                IconButton(
+                );
+                final toolsBtn = IconButton(
                   tooltip: AppPreferencesController.instance.isEnglish
                       ? 'File Tools'
                       : 'أدوات الملفات',
                   visualDensity: VisualDensity.compact,
-                  color: TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textSecondary,
+                  color: palette.textSecondary,
                   onPressed: _savingMessage ? null : _openStudioSheet,
                   icon: const Icon(Icons.tune_rounded, size: 21),
-                ),
-                _buildComposerVoiceOrEnhance(),
-                IconButton(
+                );
+                final voiceOrEnhanceBtn = _buildComposerVoiceOrEnhance();
+                final micBtn = IconButton(
                   tooltip: _isRecording
                       ? (AppPreferencesController.instance.isEnglish
                           ? 'Stop & transcribe'
@@ -5395,7 +5310,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                   visualDensity: VisualDensity.compact,
                   color: _isRecording
                       ? GeminiPalette.coralRed
-                      : TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textSecondary,
+                      : palette.textSecondary,
                   onPressed: _savingMessage ? null : _toggleMicRecording,
                   icon: Icon(
                     _isRecording
@@ -5403,9 +5318,8 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         : Icons.mic_none_rounded,
                     size: 22,
                   ),
-                ),
-                const SizedBox(width: 4),
-                IconButton.filled(
+                );
+                final sendBtn = IconButton.filled(
                   tooltip: AppPreferencesController.instance.isEnglish
                       ? 'Send'
                       : 'إرسال',
@@ -5415,11 +5329,239 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                   ),
                   onPressed: _savingMessage ? null : _sendMessage,
                   icon: const Icon(Icons.arrow_upward_rounded),
-                ),
-              ],
+                );
+                if (composerBox.maxWidth < 540) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      textField,
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          attachBtn,
+                          toolsBtn,
+                          voiceOrEnhanceBtn,
+                          micBtn,
+                          const Spacer(),
+                          sendBtn,
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: textField),
+                    const SizedBox(width: 2),
+                    attachBtn,
+                    toolsBtn,
+                    voiceOrEnhanceBtn,
+                    micBtn,
+                    const SizedBox(width: 4),
+                    sendBtn,
+                  ],
+                );
+              },
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTeamRoomTab(BuildContext context) {
+    final en = AppPreferencesController.instance.isEnglish;
+    final p = _sp;
+    final activeRoom = _activeSharedRoom;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: p.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.groups_rounded,
+                        color: Color(0xFF38BDF8),
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            en
+                                ? 'Collaborative Team Room'
+                                : 'غرفة العمل المشتركة',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            en
+                                ? 'Work with classmates or partners together in one Tobi chat'
+                                : 'تحدّث مع زميلك وتوبي في محادثة واحدة متزامنة عبر الرابط أو QR',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (activeRoom != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: p.surfaceHigh,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: _accentColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.circle,
+                              size: 9,
+                              color: GeminiPalette.green,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                activeRoom.title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final member in activeRoom.participants)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  member,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                backgroundColor: p.chipFill,
+                                side: BorderSide(color: p.hairline),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () => _switchTab(0, navId: 'chat'),
+                              icon: const Icon(Icons.chat_bubble_rounded, size: 17),
+                              label: Text(
+                                en ? 'Open Room Chat' : 'فتح محادثة الغرفة',
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => showShareChatDialog(
+                                context,
+                                chatId: _selectedChatId ?? 'room_${activeRoom.token}',
+                                title: activeRoom.title,
+                                senderName: _currentSenderLabel,
+                                existingShare: activeRoom,
+                                onActivateRoom: _activateSharedRoom,
+                                onRevoked: _leaveSharedRoom,
+                                messages: const [],
+                              ),
+                              icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                              label: Text(en ? 'QR & Invite' : 'QR ودعوة'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                FilledButton.icon(
+                  onPressed: _joinSharedRoomByPrompt,
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: Text(
+                    en
+                        ? 'Join a Room via Link or Code'
+                        : 'انضمام لغرفة عبر الرابط أو الرمز',
+                  ),
+                ),
+                if (_messages.isNotEmpty || _selectedChatId != null) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      showShareChatDialog(
+                        context,
+                        chatId: _selectedChatId ??
+                            'local_${DateTime.now().millisecondsSinceEpoch}',
+                        title: en ? 'Team Project Chat' : 'محادثة مشروع مشتركة',
+                        senderName: _currentSenderLabel,
+                        existingShare: activeRoom,
+                        onActivateRoom: _activateSharedRoom,
+                        onRevoked: _leaveSharedRoom,
+                        messages: [
+                          for (final m in _messages)
+                            {
+                              'role': m.isUser ? 'user' : 'assistant',
+                              'content': m.text,
+                            },
+                        ],
+                      );
+                    },
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                    label: Text(
+                      en
+                          ? 'Share Current Chat as Room + QR'
+                          : 'مشاركة المحادثة الحالية كغرفة + QR',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -5461,139 +5603,6 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
       onShareWhatsApp: _appLauncher.shareToWhatsApp,
       onShareEmail: _appLauncher.shareToEmail,
     );
-  }
-}
-
-class _WelcomeStudioCard extends StatefulWidget {
-  const _WelcomeStudioCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.accent,
-    required this.palette,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color accent;
-  final TobiSurfaceColors palette;
-  final VoidCallback onTap;
-
-  @override
-  State<_WelcomeStudioCard> createState() => _WelcomeStudioCardState();
-}
-
-class _WelcomeStudioCardState extends State<_WelcomeStudioCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    final resolved = p.resolveAccent(widget.accent);
-    return PressScale(child: MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, _hovered ? -2 : 0, 0),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: LinearGradient(
-            begin: AlignmentDirectional.topStart,
-            end: AlignmentDirectional.bottomEnd,
-            colors: p.isLight
-                ? [
-                    _hovered
-                        ? resolved.withValues(alpha: 0.12)
-                        : Colors.white,
-                    Colors.white,
-                  ]
-                : [
-                    _hovered
-                        ? resolved.withValues(alpha: 0.18)
-                        : resolved.withValues(alpha: 0.08),
-                    p.surface,
-                  ],
-          ),
-          border: Border.all(
-            color: _hovered
-                ? resolved.withValues(alpha: 0.65)
-                : p.hairline.withValues(alpha: p.isLight ? 0.9 : 0.75),
-            width: _hovered ? 1.35 : 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: _hovered
-                  ? resolved.withValues(alpha: p.isLight ? 0.16 : 0.24)
-                  : Colors.black.withValues(alpha: p.isLight ? 0.05 : 0.18),
-              blurRadius: _hovered ? 18 : 10,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(13),
-                      color: resolved.withValues(alpha: p.isLight ? 0.14 : 0.20),
-                      border: Border.all(
-                        color: resolved.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Icon(widget.icon, size: 21, color: resolved),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: 11.8,
-                            fontWeight: FontWeight.w500,
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    ));
   }
 }
 

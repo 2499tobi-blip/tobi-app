@@ -35,15 +35,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Composer shows More menu, switches Live Voice <-> Enhance on typing, and fills suggestion', (tester) async {
+  testWidgets('Composer shows More menu and switches Live Voice <-> Enhance on typing', (tester) async {
     await tester.pumpWidget(const TobiApp(showSplash: false, home: TobiHomeScreen()));
     await tester.pumpAndSettle();
 
     expect(find.text('المزيد'), findsOneWidget);
     expect(find.byTooltip('وضع الصوت المباشر التفاعلي'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('لخّص لي نصاً طويلاً في 5 نقاط'));
-    await tester.tap(find.text('لخّص لي نصاً طويلاً في 5 نقاط'));
+    await tester.enterText(find.byType(TextField), 'لخّص لي نصاً طويلاً في 5 نقاط');
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('تحسين السؤال بالذكاء الاصطناعي'), findsOneWidget);

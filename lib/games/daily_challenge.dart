@@ -99,29 +99,31 @@ class _ArcadeExtrasBarState extends State<ArcadeExtrasBar> {
                     color: Color(0xFFF59E0B), size: 22),
               ),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    en
-                        ? 'Daily Challenge • Total Best: $totalPts pts'
-                        : 'تحدي اليوم • مجموع أفضل نتائجك: $totalPts نقطة',
-                    style: const TextStyle(
-                      color: Color(0xFFF59E0B),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      en
+                          ? 'Daily Challenge • Total Best: $totalPts pts'
+                          : 'تحدي اليوم • مجموع أفضل نتائجك: $totalPts نقطة',
+                      style: const TextStyle(
+                        color: Color(0xFFF59E0B),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  Text(
-                    widget.dailyGameTitle,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                    Text(
+                      widget.dailyGameTitle,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
