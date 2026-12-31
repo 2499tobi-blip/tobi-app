@@ -7,16 +7,20 @@ from fastapi import HTTPException, UploadFile
 
 
 async def read_upload(
-    upload: UploadFile, *, allowed_extensions: Iterable[str], max_bytes: int
+    upload: UploadFile,
+    *,
+    allowed_extensions: Iterable[str] | None,
+    max_bytes: int,
 ) -> tuple[bytes, str]:
     filename = upload.filename or ""
     extension = PurePath(filename).suffix.lower()
-    allowed = {item.lower() for item in allowed_extensions}
-    if extension not in allowed:
-        raise HTTPException(
-            status_code=415,
-            detail=f"Unsupported file extension. Allowed: {', '.join(sorted(allowed))}",
-        )
+    if allowed_extensions is not None:
+        allowed = {item.lower() for item in allowed_extensions}
+        if extension not in allowed:
+            raise HTTPException(
+                status_code=415,
+                detail=f"Unsupported file extension. Allowed: {', '.join(sorted(allowed))}",
+            )
     data = await upload.read(max_bytes + 1)
     if not data:
         raise HTTPException(status_code=422, detail="Uploaded file is empty")

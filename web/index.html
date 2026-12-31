@@ -1,46 +1,169 @@
 <!DOCTYPE html>
-<html>
+<html lang="ar" dir="rtl">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Tobi AI — الرفيق الذكي للمحادثة، الأستاذ الخصوصي مع RAG، أدوات الصور والفيديو والمستندات، والألعاب الأوفلاين.">
+  <meta name="theme-color" content="#0B0F19">
 
-  <!-- iOS meta tags & icons -->
+  <!-- iOS / PWA meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="tobi">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tobi AI">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>tobi</title>
+  <title>Tobi • AI | توبي الذكي</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: #070b14;
+      overflow: hidden;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    #tobi-preloader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background:
+        radial-gradient(circle at 25% 20%, rgba(56, 189, 248, 0.16), transparent 45%),
+        radial-gradient(circle at 75% 80%, rgba(129, 140, 248, 0.15), transparent 48%),
+        #070b14;
+      color: #f1f5f9;
+      z-index: 9999;
+      transition: opacity 0.4s ease, visibility 0.4s ease;
+    }
+    #tobi-preloader.hide {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .tobi-loader-ring {
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      padding: 5px;
+      background: conic-gradient(from 0deg, #38bdf8, #818cf8, #2dd4bf, #38bdf8);
+      animation: tobiSpin 2.2s linear infinite;
+      box-shadow: 0 0 36px rgba(56, 189, 248, 0.32);
+    }
+    .tobi-loader-core {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #0c1220;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      animation: tobiCounterSpin 2.2s linear infinite;
+    }
+    .tobi-loader-core img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .tobi-loader-title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(90deg, #7dd3fc, #c4b5fd, #5eead4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .tobi-loader-sub {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+    #tobi-live-toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94);
+      color: #e0f2fe;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12.5px;
+      font-weight: 700;
+      z-index: 10000;
+      display: none;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+    }
+    @keyframes tobiSpin { to { transform: rotate(360deg); } }
+    @keyframes tobiCounterSpin { to { transform: rotate(-360deg); } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="tobi-preloader">
+    <div class="tobi-loader-ring">
+      <div class="tobi-loader-core">
+        <img src="icons/Icon-192.png" alt="Tobi AI" onerror="this.remove();this.parentElement.innerHTML='<span style=&quot;color:#7dd3fc;font-size:28px;font-weight:900&quot;>T</span>'" />
+      </div>
+    </div>
+    <div class="tobi-loader-title">Tobi • AI</div>
+    <div class="tobi-loader-sub">جارٍ تجهيز مساحة العمل الذكية...</div>
+  </div>
+  <div id="tobi-live-toast">تم رصد تحديث جديد — جارٍ إعادة التحميل...</div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        for (var r of regs) { r.unregister(); }
+      });
+    }
+
+    // Fade preloader smoothly once Flutter attaches its first frame / glass view.
+    window.addEventListener('flutter-first-frame', function() {
+      var pre = document.getElementById('tobi-preloader');
+      if (pre) {
+        pre.classList.add('hide');
+        setTimeout(function() { if (pre.parentNode) pre.parentNode.removeChild(pre); }, 450);
+      }
+    });
+    setTimeout(function() {
+      var pre = document.getElementById('tobi-preloader');
+      if (pre) pre.classList.add('hide');
+    }, 12000);
+
+    // Localhost auto-refresh watcher: reloads when watch_web.ps1 writes a new build stamp.
+    (function() {
+      var host = location.hostname;
+      if (host !== '127.0.0.1' && host !== 'localhost') return;
+      var lastStamp = null;
+      function checkBuildStamp() {
+        fetch('__tobi_build_version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function(res) { return res.ok ? res.json() : null; })
+          .then(function(data) {
+            if (!data || !data.version) return;
+            if (lastStamp === null) {
+              lastStamp = data.version;
+            } else if (data.version !== lastStamp) {
+              var toast = document.getElementById('tobi-live-toast');
+              if (toast) toast.style.display = 'block';
+              setTimeout(function() { location.reload(); }, 650);
+            }
+          })
+          .catch(function() {});
+      }
+      setTimeout(function() {
+        checkBuildStamp();
+        setInterval(checkBuildStamp, 2500);
+      }, 2000);
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

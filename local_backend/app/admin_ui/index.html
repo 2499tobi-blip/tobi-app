@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tobi • Admin Command Center</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --bg-grad-1: rgba(56, 189, 248, 0.14);
+      --bg-grad-2: rgba(139, 92, 246, 0.12);
+      --surface: rgba(15, 22, 38, 0.78);
+      --surface-solid: #0f1626;
+      --surface-2: rgba(24, 34, 56, 0.72);
+      --surface-hover: rgba(34, 48, 78, 0.85);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(56, 189, 248, 0.42);
+      --text: #f1f5f9;
+      --text-2: #cbd5e1;
+      --muted: #8492a6;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --cyan: #22d3ee;
+      --shadow: 0 20px 45px rgba(0, 0, 0, 0.38);
+      --radius: 20px;
+      --radius-sm: 12px;
+      --sidebar-w: 268px;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f1f5fb;
+      --bg-grad-1: rgba(14, 165, 233, 0.10);
+      --bg-grad-2: rgba(99, 102, 241, 0.08);
+      --surface: rgba(255, 255, 255, 0.90);
+      --surface-solid: #ffffff;
+      --surface-2: rgba(241, 245, 249, 0.95);
+      --surface-hover: rgba(226, 232, 240, 0.75);
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(14, 116, 144, 0.45);
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --accent-2: #4f46e5;
+      --shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: "Segoe UI", "Cairo", "Tajawal", "Inter", system-ui, -apple-system, sans-serif; }
+    body {
+      background:
+        radial-gradient(circle at 12% 8%, var(--bg-grad-1), transparent 42%),
+        radial-gradient(circle at 88% 12%, var(--bg-grad-2), transparent 45%),
+        radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.06), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    .hidden { display: none !important; }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    a { color: inherit; text-decoration: none; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.28); border-radius: 99px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+
+    /* Auth Gateway */
+    .auth-shell {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .auth-orb {
+      position: fixed;
+      width: 440px; height: 440px; border-radius: 50%;
+      filter: blur(85px); opacity: 0.35; pointer-events: none;
+      animation: floatOrb 12s ease-in-out infinite alternate;
+    }
+    .auth-orb.one { top: -120px; inset-inline-start: -80px; background: #0ea5e9; }
+    .auth-orb.two { bottom: -140px; inset-inline-end: -80px; background: #6366f1; animation-delay: -5s; }
+    @keyframes floatOrb {
+      from { transform: translate(0, 0) scale(1); }
+      to { transform: translate(28px, -24px) scale(1.08); }
+    }
+    .auth-card {
+      width: min(440px, 100%);
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 34px 30px;
+      box-shadow: var(--shadow);
+      position: relative;
+      z-index: 2;
+      animation: cardIn 0.45s cubic-bezier(.22,1,.36,1);
+    }
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(18px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .brand-row {
+      display: flex; align-items: center; gap: 14px; margin-bottom: 22px;
+    }
+    .brand-logo {
+      width: 50px; height: 50px; border-radius: 16px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid; place-items: center; overflow: hidden;
+      box-shadow: 0 10px 26px rgba(14, 165, 233, 0.35);
+      flex-shrink: 0;
+    }
+    .brand-logo img { width: 100%; height: 100%; object-fit: cover; }
+    .brand-logo span { color: #fff; font-weight: 800; font-size: 22px; }
+    .brand-title { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+    .seg-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: var(--surface-2); padding: 5px; border-radius: 14px;
+      border: 1px solid var(--border); margin-bottom: 18px;
+    }
+    .seg-tab {
+      border: 0; background: transparent; padding: 9px 10px;
+      border-radius: 10px; font-size: 13px; font-weight: 700;
+      color: var(--muted); cursor: pointer; transition: 0.2s ease;
+    }
+    .seg-tab.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff; box-shadow: 0 6px 18px rgba(56, 189, 248, 0.25);
+    }
+
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+    .input {
+      width: 100%; padding: 12px 14px; border-radius: 13px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 14px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text); border-radius: 13px; padding: 10px 15px;
+      font-size: 13.5px; font-weight: 700; cursor: pointer;
+      transition: transform 0.15s, background 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+    .btn:hover { background: var(--surface-hover); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff; border-color: transparent;
+      box-shadow: 0 8px 22px rgba(56, 189, 248, 0.28);
+    }
+    .btn-primary:hover { filter: brightness(1.06); background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+    .btn-danger {
+      color: var(--rose); border-color: rgba(244, 63, 94, 0.35);
+      background: rgba(244, 63, 94, 0.08);
+    }
+    .btn-success {
+      color: var(--emerald); border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.10);
+    }
+    .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 10px; }
+    .w-full { width: 100%; }
+
+    .auth-hint {
+      margin-top: 14px; font-size: 11.8px; color: var(--muted);
+      line-height: 1.55; padding: 11px 13px; border-radius: 13px;
+      background: var(--surface-2); border: 1px dashed var(--border);
+    }
+    .auth-error {
+      margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.35);
+      color: var(--rose); font-size: 12.5px; font-weight: 600;
+    }
+
+    /* Main App Shell */
+    .app-shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      position: sticky; top: 0; height: 100vh;
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border-inline-end: 1px solid var(--border);
+      padding: 20px 16px;
+      display: flex; flex-direction: column; gap: 18px;
+      z-index: 40;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .nav-item {
+      border: 1px solid transparent; background: transparent;
+      display: flex; align-items: center; gap: 11px;
+      padding: 11px 13px; border-radius: 14px;
+      color: var(--text-2); font-size: 13.5px; font-weight: 700;
+      cursor: pointer; text-align: start; transition: 0.18s ease;
+    }
+    .nav-item:hover { background: var(--surface-2); color: var(--text); }
+    .nav-item.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(129, 140, 248, 0.16));
+      border-color: var(--border-strong); color: var(--accent);
+    }
+    .nav-badge {
+      margin-inline-start: auto; padding: 2px 8px; border-radius: 99px;
+      font-size: 11px; font-weight: 800; background: rgba(244, 63, 94, 0.16); color: var(--rose);
+    }
+    .nav-badge.amber { background: rgba(245, 158, 11, 0.18); color: var(--amber); }
+
+    .sidebar-foot {
+      display: flex; flex-direction: column; gap: 8px;
+      padding-top: 12px; border-top: 1px solid var(--border);
+    }
+
+    .main-area {
+      min-width: 0;
+      padding: 20px 24px 48px;
+      display: flex; flex-direction: column; gap: 18px;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      padding: 14px 18px;
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .topbar-title { font-size: 19px; font-weight: 800; }
+    .topbar-sub { font-size: 12px; color: var(--muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mobile-menu-btn { display: none; }
+
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 7px 12px; border-radius: 99px; font-size: 12px; font-weight: 700;
+      background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--emerald); cursor: pointer;
+    }
+    .live-pill.paused {
+      background: var(--surface-2); border-color: var(--border); color: var(--muted);
+    }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
+      animation: pulse 2s infinite;
+    }
+    .live-pill.paused .pulse-dot { animation: none; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* Glass Panels & KPIs */
+    .panel {
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 16px; flex-wrap: wrap;
+    }
+    .panel-title { font-size: 15.5px; font-weight: 800; }
+    .panel-sub { font-size: 12px; color: var(--muted); }
+
+    .hero-banner {
+      background: linear-gradient(125deg, rgba(14,165,233,0.18), rgba(99,102,241,0.14), var(--surface));
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      padding: 20px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .hero-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: 99px; font-size: 11.8px; font-weight: 700;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+    }
+    .chip.green { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.38); color: var(--emerald); }
+    .chip.blue { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.38); color: var(--accent); }
+    .chip.amber { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.38); color: var(--amber); }
+    .chip.rose { background: rgba(244,63,94,0.14); border-color: rgba(244,63,94,0.38); color: var(--rose); }
+    .chip.violet { background: rgba(129,140,248,0.15); border-color: rgba(129,140,248,0.38); color: var(--accent-2); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px;
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .kpi-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+    .kpi-card::after {
+      content: ""; position: absolute; width: 92px; height: 92px;
+      border-radius: 50%; top: -32px; inset-inline-end: -28px;
+      background: var(--kpi-color, var(--accent)); opacity: 0.14; filter: blur(18px);
+    }
+    .kpi-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .kpi-icon {
+      width: 38px; height: 38px; border-radius: 12px;
+      display: grid; place-items: center; font-size: 18px;
+      background: color-mix(in srgb, var(--kpi-color, var(--accent)) 18%, transparent);
+      color: var(--kpi-color, var(--accent));
+    }
+    .kpi-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .kpi-value { font-size: 29px; font-weight: 900; letter-spacing: -0.03em; margin-bottom: 4px; }
+    .kpi-sub { font-size: 12px; color: var(--text-2); }
+
+    .grid-2 {
+      display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px;
+    }
+    .grid-equal {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px;
+    }
+
+    /* Chart */
+    .chart-wrap { width: 100%; height: 250px; position: relative; }
+    .chart-wrap svg { width: 100%; height: 100%; display: block; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* Rating bars */
+    .star-row { display: grid; grid-template-columns: 44px 1fr 38px; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12.5px; }
+    .bar-track { height: 10px; background: var(--surface-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+    .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f59e0b, #facc15); transition: width 0.55s cubic-bezier(.22,1,.36,1); }
+
+    /* Activity feed */
+    .feed-list { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+    .feed-item {
+      display: flex; gap: 12px; align-items: flex-start;
+      padding: 11px 12px; border-radius: 14px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .feed-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; }
+    .feed-body { min-width: 0; flex: 1; }
+    .feed-title { font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }
+    .feed-sub { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+    .feed-time { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+    /* Controls Bar */
+    .toolbar {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;
+    }
+    .toolbar .input { width: auto; min-width: 220px; flex: 1; padding: 10px 13px; }
+    .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-chip {
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text-2); padding: 8px 13px; border-radius: 99px;
+      font-size: 12.2px; font-weight: 700; cursor: pointer; transition: 0.16s ease;
+    }
+    .filter-chip.active {
+      background: rgba(56,189,248,0.18); border-color: var(--border-strong); color: var(--accent);
+    }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    th {
+      text-align: start; font-size: 11.8px; text-transform: uppercase; letter-spacing: 0.03em;
+      color: var(--muted); padding: 11px 12px; border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: middle;
+    }
+    tbody tr { transition: background 0.15s; cursor: pointer; }
+    tbody tr:hover { background: var(--surface-2); }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff; font-weight: 800; display: grid; place-items: center; flex-shrink: 0;
+    }
+    .user-cell { display: flex; align-items: center; gap: 10px; }
+
+    /* Cards for feedback & issues */
+    .cards-stack { display: flex; flex-direction: column; gap: 12px; }
+    .item-card {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      transition: border-color 0.2s;
+    }
+    .item-card:hover { border-color: var(--border-strong); }
+    .item-card.open-error { border-inline-start: 4px solid var(--rose); }
+    .item-card.open-warning { border-inline-start: 4px solid var(--amber); }
+    .item-card.resolved { opacity: 0.72; }
+    .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .item-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .item-body { font-size: 13.8px; line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+    .code-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.8px; line-height: 1.5; padding: 12px; border-radius: 12px;
+      background: rgba(2, 6, 23, 0.55); color: #e2e8f0; border: 1px solid var(--border);
+      overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    html[data-theme="light"] .code-box { background: #0f172a; color: #f8fafc; }
+    .fb-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .fb-controls select, .fb-controls input { padding: 8px 11px; font-size: 12.5px; }
+    .fb-note-input { flex: 1; min-width: 220px; }
+
+    /* Modal / Drawer */
+    .overlay {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.65);
+      backdrop-filter: blur(6px); z-index: 80;
+      display: flex; justify-content: flex-end; align-items: stretch;
+    }
+    .overlay.center { justify-content: center; align-items: center; padding: 20px; }
+    .drawer {
+      width: min(520px, 100%); background: var(--surface-solid);
+      border-inline-start: 1px solid var(--border);
+      padding: 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
+      box-shadow: -12px 0 42px rgba(0, 0, 0, 0.45);
+      animation: drawerIn 0.25s ease;
+    }
+    @keyframes drawerIn {
+      from { opacity: 0; transform: translateX(24px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .modal-img-box {
+      max-width: min(760px, 95vw); max-height: 92vh; overflow: auto;
+      background: var(--surface-solid); border: 1px solid var(--border);
+      border-radius: 22px; padding: 16px; text-align: center;
+    }
+    .modal-img-box img { max-width: 100%; border-radius: 14px; }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 22px; inset-inline-start: 50%; transform: translateX(-50%);
+      background: #0f172a; color: #f8fafc; border: 1px solid var(--border-strong);
+      padding: 11px 18px; border-radius: 99px; font-size: 13px; font-weight: 700;
+      z-index: 120; box-shadow: var(--shadow);
+      animation: cardIn 0.2s ease;
+    }
+    html[dir="rtl"] .toast { transform: translateX(50%); }
+
+    .empty-state {
+      text-align: center; padding: 40px 18px; color: var(--muted); font-size: 13.5px;
+    }
+    .empty-state .big { font-size: 32px; margin-bottom: 8px; }
+
+    @media (max-width: 1024px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 820px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar {
+        position: fixed; inset-inline-start: 0; top: 0; bottom: 0;
+        width: min(280px, 84vw);
+        transform: translateX(105%);
+        transition: transform 0.24s ease;
+      }
+      html[dir="ltr"] .sidebar { transform: translateX(-105%); }
+      .sidebar.open { transform: translateX(0) !important; }
+      .mobile-menu-btn { display: inline-flex; }
+      .main-area { padding: 14px 14px 36px; }
+    }
+    .section-fade { animation: cardIn 0.26s ease; }
+  </style>
+</head>
+<body>
+  <!-- LOGIN GATEWAY -->
+  <div id="authView" class="auth-shell">
+    <div class="auth-orb one"></div>
+    <div class="auth-orb two"></div>
+    <div class="auth-card">
+      <div class="brand-row">
+        <div class="brand-logo">
+          <img src="/brand/logo" alt="Tobi" onerror="this.remove();this.parentElement.innerHTML='<span>T</span>'" />
+        </div>
+        <div>
+          <div class="brand-title" data-i18n="adminTitle">لوحة تحكم إدارة توبي</div>
+          <div class="brand-sub" data-i18n="adminSubtitle">مراقبة التطبيق والمستخدمين والمشاكل لحظة بلحظة</div>
+        </div>
+      </div>
+
+      <div class="seg-tabs">
+        <button class="seg-tab active" data-auth-tab="key" data-i18n="tabAccessKey">مفتاح الإدارة</button>
+        <button class="seg-tab" data-auth-tab="email" data-i18n="tabAdminEmail">حساب المشرف</button>
+      </div>
+
+      <div id="authError" class="auth-error hidden"></div>
+
+      <form id="authForm">
+        <div id="keyFields" class="field">
+          <label for="accessKeyInput" data-i18n="accessKeyLabel">مفتاح دخول الأدمن</label>
+          <input id="accessKeyInput" type="password" class="input" dir="ltr" autocomplete="current-password" placeholder="tobi-..." />
+        </div>
+
+        <div id="emailFields" class="hidden">
+          <div class="field">
+            <label for="adminEmailInput" data-i18n="emailLabel">البريد الإلكتروني</label>
+            <input id="adminEmailInput" type="email" class="input" dir="ltr" placeholder="admin@example.com" />
+          </div>
+          <div class="field">
+            <label for="adminPasswordInput" data-i18n="passwordLabel">كلمة المرور</label>
+            <input id="adminPasswordInput" type="password" class="input" dir="ltr" placeholder="••••••••" />
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-full" id="authSubmitBtn" data-i18n="signInBtn">دخول إلى لوحة الإدارة</button>
+      </form>
+
+      <div class="auth-hint" id="authHintText" data-i18n="authHint">
+        لعرض مفتاح الإدارة المحلي، شغّل الأمر: <code>python -m app.admin_key</code> داخل مجلد <code>local_backend</code> أو عيّن <code>TOBI_ADMIN_PASSWORD</code>.
+      </div>
+
+      <div style="display:flex;justify-content:center;gap:8px;margin-top:14px;">
+        <button class="btn btn-sm" id="authLangBtn" type="button">EN</button>
+        <button class="btn btn-sm" id="authThemeBtn" type="button">☀ / ☾</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD SHELL -->
+  <div id="dashView" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row" style="margin-bottom:4px;">
+        <div class="brand-logo" style="width:42px;height:42px;border-radius:13px;">
+          <img src="/brand/logo" alt="Tobi" onerror="this.remove();this.parentElement.innerHTML='<span>T</span>'" />
+        </div>
+        <div>
+          <div class="brand-title" style="font-size:16.5px;">Tobi Admin</div>
+          <div class="brand-sub" data-i18n="commandCenter">مركز القيادة</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="overview"><span>📊</span><span data-i18n="navOverview">نظرة عامة</span></button>
+        <button class="nav-item" data-tab="users"><span>👥</span><span data-i18n="navUsers">المستخدمون</span><span class="nav-badge amber hidden" id="navUsersBadge">0</span></button>
+        <button class="nav-item" data-tab="feedback"><span>⭐</span><span data-i18n="navFeedback">الشكاوى والتقييمات</span><span class="nav-badge amber hidden" id="navFbBadge">0</span></button>
+        <button class="nav-item" data-tab="issues"><span>🛡️</span><span data-i18n="navIssues">المشاكل والأخطاء</span><span class="nav-badge hidden" id="navIssuesBadge">0</span></button>
+        <button class="nav-item" data-tab="announcements"><span>📢</span><span data-i18n="navAnnouncements">الإعلانات والبث</span></button>
+        <button class="nav-item" data-tab="usage"><span>📈</span><span data-i18n="navUsage">الاستهلاك والتقارير</span></button>
+        <button class="nav-item" data-tab="audit"><span>🧾</span><span data-i18n="navAudit">سجل التدقيق</span></button>
+        <button class="nav-item" data-tab="system"><span>⚡</span><span data-i18n="navSystem">صحة النظام</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <a class="btn btn-sm w-full" href="http://127.0.0.1:5319" target="_blank" rel="noopener">🌐 <span data-i18n="openWebApp">فتح تطبيق توبي</span></a>
+        <a class="btn btn-sm w-full" href="/docs" target="_blank" rel="noopener">📘 <span data-i18n="openApiDocs">توثيق الـ API</span></a>
+        <button class="btn btn-danger btn-sm w-full" id="logoutBtn">🚪 <span data-i18n="logout">تسجيل الخروج</span></button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="btn btn-sm mobile-menu-btn" id="menuToggleBtn">☰</button>
+          <div>
+            <div class="topbar-title" id="pageTitle">نظرة عامة</div>
+            <div class="topbar-sub" id="lastUpdatedLabel">—</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="live-pill" id="autoRefreshBtn" type="button">
+            <span class="pulse-dot"></span>
+            <span id="autoRefreshText">تحديث تلقائي • 10 ث</span>
+          </button>
+          <button class="btn btn-sm" id="manualRefreshBtn" type="button">⟳ <span data-i18n="refresh">تحديث</span></button>
+          <button class="btn btn-sm" id="langToggleBtn" type="button">EN</button>
+          <button class="btn btn-sm" id="themeToggleBtn" type="button">☀</button>
+        </div>
+      </header>
+
+      <!-- TAB: OVERVIEW -->
+      <section id="tab-overview" class="section-fade">
+        <div class="hero-banner">
+          <div>
+            <div style="font-size:18px;font-weight:800;" data-i18n="heroHeading">حالة منصة توبي الآن</div>
+            <div style="font-size:12.8px;color:var(--muted);margin-top:4px;" id="heroSub">—</div>
+          </div>
+          <div class="hero-chips" id="heroChips"></div>
+        </div>
+
+        <div class="kpi-grid" id="kpiGrid" style="margin-top:16px;"></div>
+
+        <div class="grid-2" style="margin-top:16px;">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title" data-i18n="chartTitle">النشاط خلال آخر 14 يوماً</div>
+                <div class="panel-sub" data-i18n="chartSub">الرسائل والمستخدمون الجدد والشكاوى يومياً</div>
+              </div>
+              <div class="legend">
+                <span><i style="background:#38bdf8"></i><span data-i18n="legMessages">الرسائل</span></span>
+                <span><i style="background:#10b981"></i><span data-i18n="legUsers">مستخدمون جدد</span></span>
+                <span><i style="background:#f43f5e"></i><span data-i18n="legComplaints">الشكاوى</span></span>
+              </div>
+            </div>
+            <div class="chart-wrap" id="activityChart"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title" data-i18n="ratingDistTitle">توزيع التقييمات</div>
+                <div class="panel-sub" id="ratingDistSub">—</div>
+              </div>
+            </div>
+            <div id="ratingBars"></div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:16px;">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title" data-i18n="recentActivityTitle">أحدث الأحداث المباشرة</div>
+            </div>
+            <div class="feed-list" id="activityFeed"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title" data-i18n="topRoutesTitle">أكثر المسارات استخداماً وزمن الاستجابة</div>
+            </div>
+            <div id="topRoutesBox"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: USERS -->
+      <section id="tab-users" class="hidden section-fade">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="usersHeading">إدارة المستخدمين</div>
+              <div class="panel-sub" data-i18n="usersSub">عرض المسجلين والضيوف، الجلسات النشطة، وحالة الحسابات</div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <input type="search" class="input" id="userSearchInput" data-i18n-ph="searchUsersPh" placeholder="ابحث بالاسم أو البريد أو المعرّف..." />
+            <div class="filter-chips" id="userFilterChips">
+              <button class="filter-chip active" data-kind="all" data-i18n="filterAll">الكل</button>
+              <button class="filter-chip" data-kind="registered" data-i18n="filterRegistered">مسجلون</button>
+              <button class="filter-chip" data-kind="guest" data-i18n="filterGuests">ضيوف</button>
+              <button class="filter-chip" data-kind="disabled" data-i18n="filterDisabled">معطّلون</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="colUser">المستخدم</th>
+                  <th data-i18n="colType">النوع</th>
+                  <th data-i18n="colChats">المحادثات</th>
+                  <th data-i18n="colMessages">الرسائل</th>
+                  <th data-i18n="colSessions">الجلسات</th>
+                  <th data-i18n="colLastSeen">آخر ظهور</th>
+                  <th data-i18n="colJoined">تاريخ التسجيل</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+          <div id="usersEmpty" class="empty-state hidden"><div class="big">👥</div><div data-i18n="noUsers">لا يوجد مستخدمون مطابقون للبحث.</div></div>
+        </div>
+      </section>
+
+      <!-- TAB: FEEDBACK -->
+      <section id="tab-feedback" class="hidden section-fade">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="fbHeading">مركز الشكاوى والتقييمات الرسمية</div>
+              <div class="panel-sub" data-i18n="fbSub">راجع شكاوى المستخدمين وتقييمات النجوم وبطاقات الخطابات الرسمية</div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <input type="search" class="input" id="fbSearchInput" data-i18n-ph="searchFbPh" placeholder="ابحث داخل نص الشكوى أو البريد..." />
+            <div class="filter-chips" id="fbCatChips">
+              <button class="filter-chip active" data-cat="all" data-i18n="filterAll">الكل</button>
+              <button class="filter-chip" data-cat="complaint" data-i18n="catComplaint">الشكاوى</button>
+              <button class="filter-chip" data-cat="rating" data-i18n="catRating">التقييمات</button>
+              <button class="filter-chip" data-cat="feedback" data-i18n="catFeedback">ملاحظات</button>
+            </div>
+            <div class="filter-chips" id="fbStatusChips">
+              <button class="filter-chip active" data-st="all" data-i18n="filterAll">الكل</button>
+              <button class="filter-chip" data-st="new" data-i18n="stNew">جديد</button>
+              <button class="filter-chip" data-st="reviewing" data-i18n="stReviewing">قيد المراجعة</button>
+              <button class="filter-chip" data-st="resolved" data-i18n="stResolved">تم الحل</button>
+            </div>
+          </div>
+          <div class="cards-stack" id="feedbackList"></div>
+          <div id="feedbackEmpty" class="empty-state hidden"><div class="big">⭐</div><div data-i18n="noFeedback">لا توجد شكاوى أو تقييمات مطابقة حالياً.</div></div>
+        </div>
+      </section>
+
+      <!-- TAB: ISSUES -->
+      <section id="tab-issues" class="hidden section-fade">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="issuesHeading">سجل المشاكل والأخطاء المباشر</div>
+              <div class="panel-sub" data-i18n="issuesSub">يرصد تلقائياً أي عطل في التطبيق (Flutter) أو الخادم (FastAPI)</div>
+            </div>
+            <button class="btn btn-sm btn-danger" id="clearResolvedBtn" data-i18n="clearResolved">حذف المشاكل المحلولة</button>
+          </div>
+          <div class="toolbar">
+            <input type="search" class="input" id="issueSearchInput" data-i18n-ph="searchIssuesPh" placeholder="ابحث في رسالة الخطأ أو المسار..." />
+            <div class="filter-chips" id="issueStatusChips">
+              <button class="filter-chip active" data-ist="open" data-i18n="stOpen">مفتوحة</button>
+              <button class="filter-chip" data-ist="resolved" data-i18n="stResolved">محلولة</button>
+              <button class="filter-chip" data-ist="all" data-i18n="filterAll">الكل</button>
+            </div>
+            <div class="filter-chips" id="issueLevelChips">
+              <button class="filter-chip active" data-lvl="all" data-i18n="filterAll">الكل</button>
+              <button class="filter-chip" data-lvl="error" data-i18n="lvlError">خطأ</button>
+              <button class="filter-chip" data-lvl="warning" data-i18n="lvlWarning">تحذير</button>
+            </div>
+          </div>
+          <div class="cards-stack" id="issuesList"></div>
+          <div id="issuesEmpty" class="empty-state hidden"><div class="big">✅</div><div data-i18n="noIssues">ممتاز! لا توجد مشاكل مفتوحة حالياً.</div></div>
+        </div>
+      </section>
+
+      <!-- TAB: SYSTEM -->
+      <section id="tab-system" class="hidden section-fade">
+        <div class="grid-equal" id="systemGrid"></div>
+      </section>
+
+      <!-- TAB: ANNOUNCEMENTS (#15) -->
+      <section id="tab-announcements" class="hidden section-fade">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="annHeading">الإعلانات والبث داخل التطبيق</div>
+              <div class="panel-sub" data-i18n="annSub">أرسل شريط إعلان أنيق يظهر فوراً لجميع مستخدمي التطبيق والمتصفح</div>
+            </div>
+          </div>
+          <div class="grid-equal" style="margin-bottom:16px;">
+            <div class="field"><label data-i18n="annTitleAr">عنوان الإعلان (عربي)</label><input class="input" id="annTitleAr" placeholder="مثال: تحديث جديد في توبي!" /></div>
+            <div class="field"><label data-i18n="annTitleEn">Title (English)</label><input class="input" id="annTitleEn" dir="ltr" placeholder="e.g. New Tobi update!" /></div>
+            <div class="field"><label data-i18n="annBodyAr">تفاصيل الإعلان (عربي)</label><input class="input" id="annBodyAr" placeholder="تمت إضافة محاكي الامتحانات وبنك الأخطاء..." /></div>
+            <div class="field"><label data-i18n="annBodyEn">Details (English)</label><input class="input" id="annBodyEn" dir="ltr" placeholder="Exam Simulator & Mistake Vault are now live..." /></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px;">
+            <select class="input" id="annLevel" style="width:auto;">
+              <option value="info">Info</option>
+              <option value="success">Success</option>
+              <option value="warning">Warning</option>
+              <option value="promo">Promo / Feature</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="createAnnBtn" type="button" data-i18n="annPublish">نشر الإعلان الآن</button>
+          </div>
+          <div class="cards-stack" id="announcementsList"></div>
+        </div>
+      </section>
+
+      <!-- TAB: USAGE & CSV REPORTS (#16) -->
+      <section id="tab-usage" class="hidden section-fade">
+        <div class="kpi-grid" id="usageKpiGrid" style="margin-bottom:16px;"></div>
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="exportHeading">تصدير تقارير البيانات (CSV)</div>
+              <div class="panel-sub" data-i18n="exportSub">نزّل نسخة جاهزة لـ Excel أو Google Sheets</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="downloadCsv('users')">📥 <span data-i18n="navUsers">المستخدمون</span> (CSV)</button>
+            <button class="btn btn-sm" onclick="downloadCsv('feedback')">📥 <span data-i18n="navFeedback">الشكاوى والتقييمات</span> (CSV)</button>
+            <button class="btn btn-sm" onclick="downloadCsv('issues')">📥 <span data-i18n="navIssues">المشاكل والأخطاء</span> (CSV)</button>
+            <button class="btn btn-sm" onclick="downloadCsv('usage')">📥 <span data-i18n="navUsage">الاستهلاك</span> (CSV)</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-title" style="margin-bottom:12px;" data-i18n="topUsersUsage">أكثر المستخدمين استهلاكاً</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th data-i18n="colUser">المستخدم</th><th data-i18n="colType">النوع</th><th>Requests</th><th>Est. Tokens</th><th>Uploads (MB)</th></tr>
+              </thead>
+              <tbody id="usageTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: AUDIT LOG (#16) -->
+      <section id="tab-audit" class="hidden section-fade">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-title" data-i18n="auditHeading">سجل تدقيق إجراءات الإدارة</div>
+              <div class="panel-sub" data-i18n="auditSub">توثيق غير قابل للتعديل لكل قرار أو تعديل يجريه الأدمن</div>
+            </div>
+          </div>
+          <div class="cards-stack" id="auditLogList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- USER DETAIL DRAWER -->
+  <div id="userDrawerOverlay" class="overlay hidden">
+    <div class="drawer" id="userDrawerBody"></div>
+  </div>
+
+  <!-- CARD IMAGE LIGHTBOX -->
+  <div id="imageModal" class="overlay center hidden">
+    <div class="modal-img-box">
+      <img id="modalCardImg" src="" alt="Official feedback card" />
+      <div style="margin-top:12px;">
+        <button class="btn btn-sm" id="closeImgModalBtn" data-i18n="close">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const I18N = {
+      ar: {
+        adminTitle: "لوحة تحكم إدارة توبي",
+        adminSubtitle: "مراقبة التطبيق والمستخدمين والمشاكل لحظة بلحظة",
+        commandCenter: "مركز القيادة",
+        tabAccessKey: "مفتاح الإدارة",
+        tabAdminEmail: "حساب المشرف",
+        accessKeyLabel: "مفتاح دخول الأدمن",
+        emailLabel: "البريد الإلكتروني",
+        passwordLabel: "كلمة المرور",
+        signInBtn: "دخول إلى لوحة الإدارة",
+        authHint: "لعرض مفتاح الإدارة المحلي، شغّل الأمر: python -m app.admin_key داخل مجلد local_backend أو عيّن TOBI_ADMIN_PASSWORD.",
+        navOverview: "نظرة عامة",
+        navUsers: "المستخدمون",
+        navFeedback: "الشكاوى والتقييمات",
+        navIssues: "المشاكل والأخطاء",
+        navAnnouncements: "الإعلانات والبث",
+        navUsage: "الاستهلاك والتقارير",
+        navAudit: "سجل التدقيق",
+        navSystem: "صحة النظام",
+        annHeading: "الإعلانات والبث داخل التطبيق",
+        annSub: "أرسل شريط إعلان أنيق يظهر فوراً لجميع مستخدمي التطبيق والمتصفح",
+        annTitleAr: "عنوان الإعلان (عربي)",
+        annTitleEn: "Title (English)",
+        annBodyAr: "تفاصيل الإعلان (عربي)",
+        annBodyEn: "Details (English)",
+        annPublish: "نشر الإعلان الآن",
+        exportHeading: "تصدير تقارير البيانات (CSV)",
+        exportSub: "نزّل نسخة جاهزة لـ Excel أو Google Sheets",
+        topUsersUsage: "أكثر المستخدمين استهلاكاً",
+        auditHeading: "سجل تدقيق إجراءات الإدارة",
+        auditSub: "توثيق غير قابل للتعديل لكل قرار أو تعديل يجريه الأدمن",
+        openWebApp: "فتح تطبيق توبي",
+        openApiDocs: "توثيق الـ API",
+        logout: "تسجيل الخروج",
+        refresh: "تحديث",
+        autoOn: "تحديث تلقائي • 10 ث",
+        autoOff: "التحديث التلقائي متوقف",
+        heroHeading: "حالة منصة توبي الآن",
+        chartTitle: "النشاط خلال آخر 14 يوماً",
+        chartSub: "الرسائل والمستخدمون الجدد والشكاوى يومياً",
+        legMessages: "الرسائل",
+        legUsers: "مستخدمون جدد",
+        legComplaints: "الشكاوى",
+        ratingDistTitle: "توزيع التقييمات",
+        recentActivityTitle: "أحدث الأحداث المباشرة",
+        topRoutesTitle: "أكثر المسارات استخداماً وزمن الاستجابة",
+        usersHeading: "إدارة المستخدمين",
+        usersSub: "عرض المسجلين والضيوف، الجلسات النشطة، وحالة الحسابات",
+        searchUsersPh: "ابحث بالاسم أو البريد أو المعرّف...",
+        filterAll: "الكل",
+        filterRegistered: "مسجلون",
+        filterGuests: "ضيوف",
+        filterDisabled: "معطّلون",
+        colUser: "المستخدم",
+        colType: "النوع",
+        colChats: "المحادثات",
+        colMessages: "الرسائل",
+        colSessions: "الجلسات",
+        colLastSeen: "آخر ظهور",
+        colJoined: "تاريخ التسجيل",
+        noUsers: "لا يوجد مستخدمون مطابقون للبحث.",
+        fbHeading: "مركز الشكاوى والتقييمات الرسمية",
+        fbSub: "راجع شكاوى المستخدمين وتقييمات النجوم وبطاقات الخطابات الرسمية",
+        searchFbPh: "ابحث داخل نص الشكوى أو البريد...",
+        catComplaint: "الشكاوى",
+        catRating: "التقييمات",
+        catFeedback: "ملاحظات",
+        stNew: "جديد",
+        stReviewing: "قيد المراجعة",
+        stResolved: "تم الحل",
+        stOpen: "مفتوحة",
+        noFeedback: "لا توجد شكاوى أو تقييمات مطابقة حالياً.",
+        issuesHeading: "سجل المشاكل والأخطاء المباشر",
+        issuesSub: "يرصد تلقائياً أي عطل في التطبيق (Flutter) أو الخادم (FastAPI)",
+        clearResolved: "حذف المشاكل المحلولة",
+        searchIssuesPh: "ابحث في رسالة الخطأ أو المسار...",
+        lvlError: "خطأ",
+        lvlWarning: "تحذير",
+        noIssues: "ممتاز! لا توجد مشاكل مفتوحة حالياً.",
+        close: "إغلاق",
+        saveNote: "حفظ التحديث",
+        viewCard: "عرض البطاقة الرسمية",
+        notePlaceholder: "اكتب ملاحظة داخلية للأدمن أو إجراء المعالجة...",
+        markResolved: "تحديد كمحلول",
+        reopen: "إعادة فتح",
+        disableUser: "تعطيل الحساب",
+        enableUser: "تفعيل الحساب",
+        revokeSessions: "إنهاء كل الجلسات",
+        guest: "ضيف",
+        registered: "مسجّل",
+        disabled: "معطّل",
+        kpiTotalUsers: "إجمالي المستخدمين",
+        kpiActive24: "نشط خلال 24 ساعة",
+        kpiMessages: "الرسائل والمحادثات",
+        kpiRating: "متوسط التقييم",
+        kpiComplaints: "شكاوى مفتوحة",
+        kpiIssues: "أخطاء ومشاكل مفتوحة",
+        invalidCreds: "بيانات دخول الأدمن غير صحيحة.",
+        savedMsg: "تم الحفظ بنجاح.",
+        online: "الخادم متصل ويعمل",
+        noActivity: "لا توجد أحداث بعد.",
+        noRoutes: "لا توجد طلبات API مسجلة بعد.",
+      },
+      en: {
+        adminTitle: "Tobi Admin Console",
+        adminSubtitle: "Real-time app health, users & issue tracking",
+        commandCenter: "Command Center",
+        tabAccessKey: "Access Key",
+        tabAdminEmail: "Admin Account",
+        accessKeyLabel: "Admin Access Key",
+        emailLabel: "Email Address",
+        passwordLabel: "Password",
+        signInBtn: "Sign In to Admin",
+        authHint: "To print the local admin key, run: python -m app.admin_key inside local_backend, or set TOBI_ADMIN_PASSWORD.",
+        navOverview: "Overview",
+        navUsers: "Users",
+        navFeedback: "Feedback & Complaints",
+        navIssues: "Issues & Errors",
+        navAnnouncements: "Announcements",
+        navUsage: "Usage & Reports",
+        navAudit: "Audit Log",
+        navSystem: "System Health",
+        annHeading: "In-App Broadcast Announcements",
+        annSub: "Push a sleek announcement banner live to all app & web users",
+        annTitleAr: "Title (Arabic)",
+        annTitleEn: "Title (English)",
+        annBodyAr: "Details (Arabic)",
+        annBodyEn: "Details (English)",
+        annPublish: "Publish Announcement",
+        exportHeading: "Export Reports (CSV)",
+        exportSub: "Download Excel / Sheets-ready CSV snapshots",
+        topUsersUsage: "Top Users by Usage",
+        auditHeading: "Admin Audit Log",
+        auditSub: "Immutable trail of every admin action & mutation",
+        openWebApp: "Open Tobi Web App",
+        openApiDocs: "API Docs",
+        logout: "Sign Out",
+        refresh: "Refresh",
+        autoOn: "Live • 10s",
+        autoOff: "Auto-refresh paused",
+        heroHeading: "Tobi Platform Live Status",
+        chartTitle: "14-Day Activity Overview",
+        chartSub: "Daily messages, new users & complaints",
+        legMessages: "Messages",
+        legUsers: "New Users",
+        legComplaints: "Complaints",
+        ratingDistTitle: "Rating Distribution",
+        recentActivityTitle: "Recent Live Activity",
+        topRoutesTitle: "Top API Routes & Latency",
+        usersHeading: "User Directory",
+        usersSub: "Inspect registered accounts, guests, active sessions & status",
+        searchUsersPh: "Search by name, email or ID...",
+        filterAll: "All",
+        filterRegistered: "Registered",
+        filterGuests: "Guests",
+        filterDisabled: "Disabled",
+        colUser: "User",
+        colType: "Type",
+        colChats: "Chats",
+        colMessages: "Messages",
+        colSessions: "Sessions",
+        colLastSeen: "Last Seen",
+        colJoined: "Joined",
+        noUsers: "No users match your filter.",
+        fbHeading: "Feedback & Complaints Center",
+        fbSub: "Triage user complaints, star ratings & official letter cards",
+        searchFbPh: "Search comment text or email...",
+        catComplaint: "Complaints",
+        catRating: "Ratings",
+        catFeedback: "Feedback",
+        stNew: "New",
+        stReviewing: "Reviewing",
+        stResolved: "Resolved",
+        stOpen: "Open",
+        noFeedback: "No feedback or complaints match right now.",
+        issuesHeading: "Live Error & Issue Monitor",
+        issuesSub: "Automatically captures Flutter client & FastAPI backend issues",
+        clearResolved: "Purge Resolved",
+        searchIssuesPh: "Search error message or route...",
+        lvlError: "Error",
+        lvlWarning: "Warning",
+        noIssues: "All clear! No open issues right now.",
+        close: "Close",
+        saveNote: "Save Update",
+        viewCard: "View Official Card",
+        notePlaceholder: "Write an internal admin note or resolution...",
+        markResolved: "Mark Resolved",
+        reopen: "Reopen",
+        disableUser: "Disable Account",
+        enableUser: "Enable Account",
+        revokeSessions: "Revoke All Sessions",
+        guest: "Guest",
+        registered: "Registered",
+        disabled: "Disabled",
+        kpiTotalUsers: "Total Users",
+        kpiActive24: "Active (24h)",
+        kpiMessages: "Messages & Chats",
+        kpiRating: "Average Rating",
+        kpiComplaints: "Open Complaints",
+        kpiIssues: "Open Issues",
+        invalidCreds: "Invalid admin credentials.",
+        savedMsg: "Saved successfully.",
+        online: "Backend Online & Healthy",
+        noActivity: "No activity recorded yet.",
+        noRoutes: "No API traffic recorded yet.",
+      }
+    };
+
+    const state = {
+      token: localStorage.getItem("tobi_admin_token") || "",
+      lang: localStorage.getItem("tobi_admin_lang") || "ar",
+      theme: localStorage.getItem("tobi_admin_theme") || "dark",
+      authMode: "key",
+      activeTab: "overview",
+      autoRefresh: true,
+      timer: null,
+      userKind: "all",
+      fbCat: "all",
+      fbStatus: "all",
+      issueStatus: "open",
+      issueLevel: "all",
+      lastOverview: null,
+    };
+
+    const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.ar[k] || k;
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    const fmtDate = (iso) => {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleString(state.lang === "en" ? "en-US" : "ar-SD", { dateStyle: "short", timeStyle: "short" });
+    };
+    const fmtUptime = (sec) => {
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._tid);
+      el._tid = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function applyPrefs() {
+      document.documentElement.lang = state.lang;
+      document.documentElement.dir = state.lang === "en" ? "ltr" : "rtl";
+      document.documentElement.setAttribute("data-theme", state.theme);
+      document.querySelectorAll("[data-i18n]").forEach((el) => el.textContent = t(el.dataset.i18n));
+      document.querySelectorAll("[data-i18n-ph]").forEach((el) => el.placeholder = t(el.dataset.i18nPh));
+      document.getElementById("langToggleBtn").textContent = state.lang === "en" ? "AR" : "EN";
+      document.getElementById("authLangBtn").textContent = state.lang === "en" ? "AR" : "EN";
+      document.getElementById("themeToggleBtn").textContent = state.theme === "dark" ? "☀" : "☾";
+      document.getElementById("autoRefreshText").textContent = state.autoRefresh ? t("autoOn") : t("autoOff");
+      document.getElementById("autoRefreshBtn").classList.toggle("paused", !state.autoRefresh);
+      const titleMap = { overview: "navOverview", users: "navUsers", feedback: "navFeedback", issues: "navIssues", announcements: "navAnnouncements", usage: "navUsage", audit: "navAudit", system: "navSystem" };
+      document.getElementById("pageTitle").textContent = t(titleMap[state.activeTab] || "navOverview");
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { ...(opts.headers || {}) };
+      if (state.token) headers["Authorization"] = "Bearer " + state.token;
+      if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      const res = await fetch(path, { ...opts, headers });
+      if (res.status === 401 && path !== "/api/admin/login") {
+        handleLogout(false);
+        throw new Error("Unauthorized");
+      }
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try { const j = await res.json(); detail = j.detail || detail; } catch {}
+        throw new Error(detail);
+      }
+      return res.json();
+    }
+
+    function setAuthMode(mode) {
+      state.authMode = mode;
+      document.querySelectorAll(".seg-tab").forEach((b) => b.classList.toggle("active", b.dataset.authTab === mode));
+      document.getElementById("keyFields").classList.toggle("hidden", mode !== "key");
+      document.getElementById("emailFields").classList.toggle("hidden", mode !== "email");
+      document.getElementById("authError").classList.add("hidden");
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const errBox = document.getElementById("authError");
+      errBox.classList.add("hidden");
+      const body = state.authMode === "key"
+        ? { access_key: document.getElementById("accessKeyInput").value.trim() }
+        : { email: document.getElementById("adminEmailInput").value.trim(), password: document.getElementById("adminPasswordInput").value };
+      try {
+        const data = await api("/api/admin/login", { method: "POST", body: JSON.stringify(body) });
+        state.token = data.access_token;
+        localStorage.setItem("tobi_admin_token", state.token);
+        showDashboard();
+      } catch (err) {
+        errBox.textContent = t("invalidCreds");
+        errBox.classList.remove("hidden");
+      }
+    }
+
+    async function handleLogout(callApi = true) {
+      if (callApi && state.token) {
+        try { await fetch("/api/admin/logout", { method: "POST", headers: { Authorization: "Bearer " + state.token } }); } catch {}
+      }
+      state.token = "";
+      localStorage.removeItem("tobi_admin_token");
+      stopAutoRefresh();
+      document.getElementById("dashView").classList.add("hidden");
+      document.getElementById("authView").classList.remove("hidden");
+    }
+
+    function showDashboard() {
+      document.getElementById("authView").classList.add("hidden");
+      document.getElementById("dashView").classList.remove("hidden");
+      startAutoRefresh();
+      refreshActiveTab();
+    }
+
+    function startAutoRefresh() {
+      stopAutoRefresh();
+      if (!state.autoRefresh) return;
+      state.timer = setInterval(() => {
+        if (!document.hidden && state.token) refreshActiveTab(true);
+      }, 10000);
+    }
+    function stopAutoRefresh() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["overview","users","feedback","issues","announcements","usage","audit","system"].forEach((id) => {
+        document.getElementById("tab-" + id).classList.toggle("hidden", id !== tab);
+      });
+      document.getElementById("sidebar").classList.remove("open");
+      applyPrefs();
+      refreshActiveTab();
+    }
+
+    async function refreshActiveTab(silent = false) {
+      try {
+        const ov = await api("/api/admin/overview");
+        state.lastOverview = ov;
+        updateBadges(ov);
+        document.getElementById("lastUpdatedLabel").textContent =
+          (state.lang === "en" ? "Updated: " : "آخر تحديث: ") + new Date().toLocaleTimeString();
+
+        if (state.activeTab === "overview") {
+          renderOverview(ov);
+          const act = await api("/api/admin/activity?limit=18");
+          renderActivity(act.activity || []);
+        } else if (state.activeTab === "users") {
+          await loadUsers();
+        } else if (state.activeTab === "feedback") {
+          await loadFeedback();
+        } else if (state.activeTab === "issues") {
+          await loadIssues();
+        } else if (state.activeTab === "announcements") {
+          await loadAnnouncements();
+        } else if (state.activeTab === "usage") {
+          await loadUsage();
+        } else if (state.activeTab === "audit") {
+          await loadAudit();
+        } else if (state.activeTab === "system") {
+          renderSystem(ov);
+        }
+      } catch (e) {
+        if (!silent && e.message !== "Unauthorized") showToast(e.message);
+      }
+    }
+
+    function updateBadges(ov) {
+      const ub = document.getElementById("navUsersBadge");
+      ub.textContent = ov.users.total; ub.classList.toggle("hidden", ov.users.total <= 0);
+      const fb = document.getElementById("navFbBadge");
+      fb.textContent = ov.feedback.open_complaints; fb.classList.toggle("hidden", ov.feedback.open_complaints <= 0);
+      const ib = document.getElementById("navIssuesBadge");
+      ib.textContent = ov.issues.open; ib.classList.toggle("hidden", ov.issues.open <= 0);
+    }
+
+    function renderOverview(ov) {
+      const sys = ov.system, u = ov.users, c = ov.content, f = ov.feedback, iss = ov.issues;
+      document.getElementById("heroSub").textContent = `${t("online")} • ${sys.chat_provider.toUpperCase()} (${sys.chat_model}) • ${state.lang === "en" ? "Uptime" : "التشغيل"}: ${fmtUptime(sys.uptime_seconds)}`;
+      document.getElementById("heroChips").innerHTML = `
+        <span class="chip green">● ${esc(sys.database_mode.toUpperCase())}</span>
+        <span class="chip blue">${sys.avg_latency_ms} ms avg • ${sys.p95_latency_ms} ms p95</span>
+        <span class="chip violet">${u.active_sessions} ${state.lang === "en" ? "sessions" : "جلسة نشطة"}</span>
+        <span class="chip ${iss.open > 0 ? "rose" : "green"}">${iss.open} ${state.lang === "en" ? "open issues" : "مشاكل مفتوحة"}</span>
+      `;
+
+      const kpis = [
+        { label: t("kpiTotalUsers"), val: u.total, sub: `${u.registered} ${t("registered")} • ${u.guests} ${t("guest")}`, icon: "👥", color: "#38bdf8" },
+        { label: t("kpiActive24"), val: u.active_24h, sub: `${u.new_today} ${state.lang === "en" ? "new today" : "جديد اليوم"} • ${u.active_7d} (7d)`, icon: "🟢", color: "#10b981" },
+        { label: t("kpiMessages"), val: c.total_messages, sub: `${c.total_chats} ${state.lang === "en" ? "chats" : "محادثة"} • ${c.rag_documents} RAG`, icon: "💬", color: "#818cf8" },
+        { label: t("kpiRating"), val: f.rated_count ? f.avg_rating.toFixed(1) + "★" : "—", sub: `${f.rated_count} ${state.lang === "en" ? "ratings" : "تقييم"} • ${f.total} ${state.lang === "en" ? "total" : "إجمالي"}`, icon: "⭐", color: "#f59e0b" },
+        { label: t("kpiComplaints"), val: f.open_complaints, sub: `${f.total_complaints} ${state.lang === "en" ? "total complaints" : "إجمالي الشكاوى"}`, icon: "📩", color: "#fb923c" },
+        { label: t("kpiIssues"), val: iss.open, sub: `${iss.client_open} Flutter • ${iss.backend_open} API`, icon: "🛡️", color: iss.open > 0 ? "#f43f5e" : "#10b981" },
+      ];
+      document.getElementById("kpiGrid").innerHTML = kpis.map((k) => `
+        <div class="kpi-card" style="--kpi-color:${k.color}">
+          <div class="kpi-top">
+            <span class="kpi-label">${esc(k.label)}</span>
+            <span class="kpi-icon">${k.icon}</span>
+          </div>
+          <div class="kpi-value">${esc(k.val)}</div>
+          <div class="kpi-sub">${esc(k.sub)}</div>
+        </div>
+      `).join("");
+
+      renderChart(ov.charts);
+
+      // Stars
+      document.getElementById("ratingDistSub").textContent = `${f.rated_count} ${state.lang === "en" ? "total rated submissions" : "تقييم بالنجوم"}`;
+      const maxStar = Math.max(1, ...Object.values(f.stars || {}));
+      document.getElementById("ratingBars").innerHTML = [5,4,3,2,1].map((s) => {
+        const cnt = (f.stars && f.stars[String(s)]) || 0;
+        const pct = Math.round((cnt / maxStar) * 100);
+        return `
+          <div class="star-row">
+            <strong>${s} ★</strong>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+            <span style="text-align:end;color:var(--muted)">${cnt}</span>
+          </div>
+        `;
+      }).join("");
+
+      // Top routes
+      const routes = sys.top_routes || [];
+      document.getElementById("topRoutesBox").innerHTML = routes.length
+        ? `<div class="cards-stack" style="gap:8px;">${routes.map((r) => `
+            <div class="feed-item" style="align-items:center;padding:9px 12px;">
+              <div style="flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" dir="ltr">${esc(r.route)}</div>
+              <span class="chip blue">${r.hits} req</span>
+              <span class="chip ${r.errors > 0 ? "rose" : "green"}">${r.avg_ms} ms</span>
+            </div>
+          `).join("")}</div>`
+        : `<div class="empty-state" style="padding:22px;">${t("noRoutes")}</div>`;
+    }
+
+    function renderChart(charts) {
+      const box = document.getElementById("activityChart");
+      const days = charts.days || [], msgs = charts.messages || [], usrs = charts.new_users || [], cmps = charts.complaints || [];
+      const W = 680, H = 225, padL = 34, padR = 16, padT = 16, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const maxVal = Math.max(4, ...msgs, ...usrs, ...cmps);
+      const xOf = (i) => padL + (i / Math.max(1, days.length - 1)) * plotW;
+      const yOf = (v) => padT + plotH - (v / maxVal) * plotH;
+      const linePath = (arr) => arr.map((v, i) => `${i === 0 ? "M" : "L"} ${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`).join(" ");
+      const areaPath = (arr) => `${linePath(arr)} L ${xOf(arr.length - 1).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xOf(0).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+
+      const grids = [0, 0.25, 0.5, 0.75, 1].map((g) => {
+        const y = padT + plotH * (1 - g);
+        const val = Math.round(maxVal * g);
+        return `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="rgba(148,163,184,0.16)" stroke-dasharray="4 4"/>
+                <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#8492a6" font-size="10.5">${val}</text>`;
+      }).join("");
+
+      const labels = days.filter((_, i) => i % 2 === 0 || i === days.length - 1).map((d) => {
+        const idx = days.indexOf(d);
+        return `<text x="${xOf(idx)}" y="${H - 8}" text-anchor="middle" fill="#8492a6" font-size="10">${d.slice(5)}</text>`;
+      }).join("");
+
+      box.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="gMsg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
+            </linearGradient>
+            <linearGradient id="gUsr" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          ${grids}
+          <path d="${areaPath(msgs)}" fill="url(#gMsg)" />
+          <path d="${areaPath(usrs)}" fill="url(#gUsr)" />
+          <path d="${linePath(msgs)}" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="${linePath(usrs)}" fill="none" stroke="#10b981" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+          <path d="${linePath(cmps)}" fill="none" stroke="#f43f5e" stroke-width="2.1" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round"/>
+          ${msgs.map((v, i) => `<circle cx="${xOf(i)}" cy="${yOf(v)}" r="3" fill="#38bdf8"><title>${days[i]}: ${v}</title></circle>`).join("")}
+          ${labels}
+        </svg>
+      `;
+    }
+
+    function renderActivity(items) {
+      const box = document.getElementById("activityFeed");
+      if (!items.length) {
+        box.innerHTML = `<div class="empty-state" style="padding:20px;">${t("noActivity")}</div>`;
+        return;
+      }
+      const colorOf = (it) => it.kind === "issue" ? (it.level === "warning" ? "#f59e0b" : "#f43f5e")
+        : it.kind === "complaint" ? "#fb923c" : it.kind === "feedback" ? "#facc15" : "#10b981";
+      box.innerHTML = items.map((it) => `
+        <div class="feed-item">
+          <div class="feed-dot" style="background:${colorOf(it)}"></div>
+          <div class="feed-body">
+            <div class="feed-title"><span>${esc(it.title)}</span><span class="feed-time">${esc(fmtDate(it.created_at))}</span></div>
+            <div class="feed-sub">${esc(it.subtitle)}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function loadUsers() {
+      const q = document.getElementById("userSearchInput").value.trim();
+      const data = await api(`/api/admin/users?kind=${state.userKind}&search=${encodeURIComponent(q)}`);
+      const users = data.users || [];
+      const body = document.getElementById("usersTableBody");
+      document.getElementById("usersEmpty").classList.toggle("hidden", users.length > 0);
+      body.innerHTML = users.map((u) => {
+        const init = (u.display_name || "T").charAt(0).toUpperCase();
+        const badge = u.is_disabled ? `<span class="chip rose">${t("disabled")}</span>`
+          : u.is_anonymous ? `<span class="chip amber">${t("guest")}</span>`
+          : `<span class="chip green">${t("registered")}</span>`;
+        return `
+          <tr onclick="openUserDrawer('${esc(u.id)}')">
+            <td>
+              <div class="user-cell">
+                <div class="avatar">${esc(init)}</div>
+                <div>
+                  <div style="font-weight:700;">${esc(u.display_name)}</div>
+                  <div style="font-size:11.8px;color:var(--muted);" dir="ltr">${esc(u.email || u.id.slice(0,12))}</div>
+                </div>
+              </div>
+            </td>
+            <td>${badge}</td>
+            <td>${u.chats_count}</td>
+            <td>${u.messages_count}</td>
+            <td>${u.active_sessions}</td>
+            <td style="font-size:12px;color:var(--muted);">${esc(fmtDate(u.last_seen_at))}</td>
+            <td style="font-size:12px;color:var(--muted);">${esc(fmtDate(u.created_at))}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    window.openUserDrawer = async function(uid) {
+      try {
+        const d = await api(`/api/admin/users/${encodeURIComponent(uid)}`);
+        const u = d.user;
+        const disabled = Boolean(u.is_disabled);
+        const body = document.getElementById("userDrawerBody");
+        body.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div class="user-cell">
+              <div class="avatar" style="width:46px;height:46px;font-size:19px;">${esc((u.display_name || "T").charAt(0).toUpperCase())}</div>
+              <div>
+                <div style="font-size:17px;font-weight:800;">${esc(u.display_name || "Guest")}</div>
+                <div style="font-size:12.5px;color:var(--muted);" dir="ltr">${esc(u.email || u.id)}</div>
+              </div>
+            </div>
+            <button class="btn btn-sm" onclick="document.getElementById('userDrawerOverlay').classList.add('hidden')">✕</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${disabled ? "btn-success" : "btn-danger"}" onclick="toggleUserDisabled('${esc(uid)}', ${!disabled})">
+              ${disabled ? t("enableUser") : t("disableUser")}
+            </button>
+            <button class="btn btn-sm" onclick="revokeUserSessions('${esc(uid)}')">${t("revokeSessions")} (${d.sessions.length})</button>
+          </div>
+          <div class="panel" style="padding:14px;">
+            <div class="panel-title" style="margin-bottom:8px;">${state.lang === "en" ? "Active Sessions" : "الأجهزة والجلسات النشطة"}</div>
+            ${d.sessions.length ? d.sessions.map((s) => `<div style="font-size:12px;color:var(--text-2);padding:6px 0;border-bottom:1px solid var(--border);" dir="ltr">${esc(s.user_agent)}</div>`).join("") : `<div style="font-size:12px;color:var(--muted);">—</div>`}
+          </div>
+          <div class="panel" style="padding:14px;">
+            <div class="panel-title" style="margin-bottom:8px;">${state.lang === "en" ? "Recent Chats" : "أحدث المحادثات"}</div>
+            ${d.recent_chats.length ? d.recent_chats.map((c) => `<div style="font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px;"><span>${esc(c.title)}</span><span style="color:var(--muted);font-size:11px;">${esc(fmtDate(c.updated_at))}</span></div>`).join("") : `<div style="font-size:12px;color:var(--muted);">—</div>`}
+          </div>
+          <div class="panel" style="padding:14px;">
+            <div class="panel-title" style="margin-bottom:8px;">${state.lang === "en" ? "User Feedback & Issues" : "شكاوى وأخطاء المستخدم"}</div>
+            ${d.feedback.map((f) => `<div style="font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--border);"><strong>${esc(f.category)} (${f.rating || "-"}★):</strong> ${esc(f.comment)}</div>`).join("")}
+            ${d.events.map((e) => `<div style="font-size:12px;color:var(--rose);padding:6px 0;border-bottom:1px solid var(--border);">${esc(e.route)} — ${esc(e.message)}</div>`).join("")}
+            ${!d.feedback.length && !d.events.length ? `<div style="font-size:12px;color:var(--muted);">—</div>` : ""}
+          </div>
+        `;
+        document.getElementById("userDrawerOverlay").classList.remove("hidden");
+      } catch (e) { showToast(e.message); }
+    };
+
+    window.toggleUserDisabled = async function(uid, nextVal) {
+      await api(`/api/admin/users/${encodeURIComponent(uid)}`, { method: "PATCH", body: JSON.stringify({ is_disabled: nextVal }) });
+      showToast(t("savedMsg"));
+      await openUserDrawer(uid);
+      await loadUsers();
+    };
+    window.revokeUserSessions = async function(uid) {
+      await api(`/api/admin/users/${encodeURIComponent(uid)}/sessions`, { method: "DELETE" });
+      showToast(t("savedMsg"));
+      await openUserDrawer(uid);
+      await loadUsers();
+    };
+
+    async function loadFeedback() {
+      const q = document.getElementById("fbSearchInput").value.trim();
+      const data = await api(`/api/admin/feedback?category=${state.fbCat}&status=${state.fbStatus}&search=${encodeURIComponent(q)}`);
+      const items = data.feedback || [];
+      document.getElementById("feedbackEmpty").classList.toggle("hidden", items.length > 0);
+      document.getElementById("feedbackList").innerHTML = items.map((f) => `
+        <div class="item-card ${f.status === "resolved" ? "resolved" : f.category === "complaint" ? "open-warning" : ""}">
+          <div class="item-head">
+            <div class="item-meta">
+              <span class="chip ${f.category === "complaint" ? "rose" : f.category === "rating" ? "amber" : "blue"}">${esc(f.category)}</span>
+              ${f.rating ? `<span class="chip amber">${"★".repeat(f.rating)}${"☆".repeat(5-f.rating)} (${f.rating}/5)</span>` : ""}
+              <strong>${esc(f.user_name)}</strong>
+              <span style="font-size:12px;color:var(--muted);" dir="ltr">${esc(f.user_email || (f.is_guest ? t("guest") : ""))}</span>
+            </div>
+            <span style="font-size:11.5px;color:var(--muted);">${esc(fmtDate(f.created_at))}</span>
+          </div>
+          <div class="item-body">${esc(f.comment)}</div>
+          <div class="fb-controls">
+            <select class="input" id="fb-st-${esc(f.id)}" style="width:auto;">
+              <option value="new" ${f.status === "new" ? "selected" : ""}>${t("stNew")}</option>
+              <option value="reviewing" ${f.status === "reviewing" ? "selected" : ""}>${t("stReviewing")}</option>
+              <option value="resolved" ${f.status === "resolved" ? "selected" : ""}>${t("stResolved")}</option>
+            </select>
+            <input class="input fb-note-input" id="fb-note-${esc(f.id)}" value="${esc(f.admin_note)}" placeholder="${t("notePlaceholder")}" />
+            <button class="btn btn-primary btn-sm" onclick="saveFeedback('${esc(f.id)}')">${t("saveNote")}</button>
+            ${f.card_url ? `<button class="btn btn-sm" onclick="openCardModal('${esc(f.card_url)}')">🖼️ ${t("viewCard")}</button>` : ""}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.saveFeedback = async function(id) {
+      const status = document.getElementById("fb-st-" + id).value;
+      const admin_note = document.getElementById("fb-note-" + id).value;
+      await api(`/api/admin/feedback/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, admin_note }) });
+      showToast(t("savedMsg"));
+      await refreshActiveTab(true);
+    };
+
+    window.openCardModal = function(url) {
+      document.getElementById("modalCardImg").src = url;
+      document.getElementById("imageModal").classList.remove("hidden");
+    };
+
+    async function loadIssues() {
+      const q = document.getElementById("issueSearchInput").value.trim();
+      const data = await api(`/api/admin/issues?status=${state.issueStatus}&level=${state.issueLevel}&search=${encodeURIComponent(q)}`);
+      const items = data.issues || [];
+      document.getElementById("issuesEmpty").classList.toggle("hidden", items.length > 0);
+      document.getElementById("issuesList").innerHTML = items.map((e) => `
+        <div class="item-card ${e.status === "resolved" ? "resolved" : e.level === "warning" ? "open-warning" : "open-error"}">
+          <div class="item-head">
+            <div class="item-meta">
+              <span class="chip ${e.level === "warning" ? "amber" : "rose"}">${esc(e.level.toUpperCase())}</span>
+              <span class="chip violet">${esc(e.source)}</span>
+              ${e.route ? `<code style="font-size:12px;color:var(--accent);" dir="ltr">${esc(e.route)}</code>` : ""}
+            </div>
+            <div class="item-meta">
+              <span style="font-size:11.5px;color:var(--muted);">${esc(fmtDate(e.created_at))}</span>
+              <button class="btn btn-sm ${e.status === "open" ? "btn-success" : ""}" onclick="toggleIssue('${esc(e.id)}', '${e.status === "open" ? "resolved" : "open"}')">
+                ${e.status === "open" ? "✓ " + t("markResolved") : "↺ " + t("reopen")}
+              </button>
+            </div>
+          </div>
+          <div class="item-body" style="font-weight:700;">${esc(e.message)}</div>
+          ${e.details ? `<div class="code-box" dir="ltr">${esc(e.details)}</div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    window.toggleIssue = async function(id, nextStatus) {
+      await api(`/api/admin/issues/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: nextStatus }) });
+      showToast(t("savedMsg"));
+      await refreshActiveTab(true);
+    };
+
+    function renderSystem(ov) {
+      const s = ov.system, c = ov.content;
+      const cards = [
+        { title: state.lang === "en" ? "Backend & Runtime" : "حالة الخادم والتشغيل", rows: [
+          [state.lang === "en" ? "Status" : "الحالة", `<span class="chip green">● OK</span>`],
+          [state.lang === "en" ? "Uptime" : "مدة التشغيل", fmtUptime(s.uptime_seconds)],
+          [state.lang === "en" ? "Database Mode" : "قاعدة البيانات", s.database_mode.toUpperCase()],
+          [state.lang === "en" ? "AI Provider" : "مزود الذكاء الاصطناعي", `${s.chat_provider} (${s.chat_model})`],
+        ]},
+        { title: state.lang === "en" ? "API Traffic & Performance" : "الأداء وحركة الـ API", rows: [
+          [state.lang === "en" ? "Total Requests" : "إجمالي الطلبات", s.total_requests],
+          ["2xx / 3xx OK", s.status_2xx],
+          ["4xx Client", s.status_4xx],
+          ["5xx Server", `<span class="chip ${s.status_5xx ? "rose" : "green"}">${s.status_5xx}</span>`],
+          [state.lang === "en" ? "Avg / P95 Latency" : "متوسط / P95 الاستجابة", `${s.avg_latency_ms} ms / ${s.p95_latency_ms} ms`],
+        ]},
+        { title: state.lang === "en" ? "Integrations & RAG" : "الخدمات والتكامل و RAG", rows: [
+          [state.lang === "en" ? "Email OTP Delivery" : "إرسال البريد (OTP)", s.email_delivery_enabled ? `<span class="chip green">ON</span>` : `<span class="chip amber">OFF</span>`],
+          [state.lang === "en" ? "WhatsApp Notifier" : "إشعارات واتساب", s.whatsapp_auto_enabled ? `<span class="chip green">ON</span>` : `<span class="chip amber">OFF</span>`],
+          [state.lang === "en" ? "Indexed RAG Docs" : "ملفات RAG المفهرسة", c.rag_documents],
+          [state.lang === "en" ? "Total Chats / Messages" : "المحادثات / الرسائل", `${c.total_chats} / ${c.total_messages}`],
+        ]},
+      ];
+      document.getElementById("systemGrid").innerHTML = cards.map((card) => `
+        <div class="panel">
+          <div class="panel-title" style="margin-bottom:14px;">${esc(card.title)}</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${card.rows.map(([k, v]) => `
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--border);font-size:13px;">
+                <span style="color:var(--muted);">${esc(k)}</span>
+                <strong>${String(v)}</strong>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    // Wire events
+    document.querySelectorAll(".seg-tab").forEach((b) => b.onclick = () => setAuthMode(b.dataset.authTab));
+    document.getElementById("authForm").onsubmit = handleLogin;
+    document.getElementById("logoutBtn").onclick = () => handleLogout(true);
+    document.querySelectorAll(".nav-item").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+    document.getElementById("menuToggleBtn").onclick = () => document.getElementById("sidebar").classList.toggle("open");
+    document.getElementById("manualRefreshBtn").onclick = () => refreshActiveTab();
+    document.getElementById("autoRefreshBtn").onclick = () => {
+      state.autoRefresh = !state.autoRefresh;
+      applyPrefs();
+      startAutoRefresh();
+    };
+    const toggleLang = () => { state.lang = state.lang === "ar" ? "en" : "ar"; localStorage.setItem("tobi_admin_lang", state.lang); applyPrefs(); if (state.token) refreshActiveTab(true); };
+    const toggleTheme = () => { state.theme = state.theme === "dark" ? "light" : "dark"; localStorage.setItem("tobi_admin_theme", state.theme); applyPrefs(); };
+    document.getElementById("langToggleBtn").onclick = toggleLang;
+    document.getElementById("authLangBtn").onclick = toggleLang;
+    document.getElementById("themeToggleBtn").onclick = toggleTheme;
+    document.getElementById("authThemeBtn").onclick = toggleTheme;
+
+    document.getElementById("userSearchInput").oninput = () => loadUsers();
+    document.querySelectorAll("#userFilterChips .filter-chip").forEach((c) => c.onclick = () => {
+      state.userKind = c.dataset.kind;
+      document.querySelectorAll("#userFilterChips .filter-chip").forEach((x) => x.classList.toggle("active", x === c));
+      loadUsers();
+    });
+    document.getElementById("fbSearchInput").oninput = () => loadFeedback();
+    document.querySelectorAll("#fbCatChips .filter-chip").forEach((c) => c.onclick = () => {
+      state.fbCat = c.dataset.cat;
+      document.querySelectorAll("#fbCatChips .filter-chip").forEach((x) => x.classList.toggle("active", x === c));
+      loadFeedback();
+    });
+    document.querySelectorAll("#fbStatusChips .filter-chip").forEach((c) => c.onclick = () => {
+      state.fbStatus = c.dataset.st;
+      document.querySelectorAll("#fbStatusChips .filter-chip").forEach((x) => x.classList.toggle("active", x === c));
+      loadFeedback();
+    });
+    document.getElementById("issueSearchInput").oninput = () => loadIssues();
+    document.querySelectorAll("#issueStatusChips .filter-chip").forEach((c) => c.onclick = () => {
+      state.issueStatus = c.dataset.ist;
+      document.querySelectorAll("#issueStatusChips .filter-chip").forEach((x) => x.classList.toggle("active", x === c));
+      loadIssues();
+    });
+    document.querySelectorAll("#issueLevelChips .filter-chip").forEach((c) => c.onclick = () => {
+      state.issueLevel = c.dataset.lvl;
+      document.querySelectorAll("#issueLevelChips .filter-chip").forEach((x) => x.classList.toggle("active", x === c));
+      loadIssues();
+    });
+    document.getElementById("clearResolvedBtn").onclick = async () => {
+      await api("/api/admin/issues/resolved", { method: "DELETE" });
+      showToast(t("savedMsg"));
+      await refreshActiveTab(true);
+    };
+    document.getElementById("userDrawerOverlay").onclick = (e) => { if (e.target.id === "userDrawerOverlay") e.target.classList.add("hidden"); };
+    document.getElementById("imageModal").onclick = (e) => { if (e.target.id === "imageModal") e.target.classList.add("hidden"); };
+    document.getElementById("closeImgModalBtn").onclick = () => document.getElementById("imageModal").classList.add("hidden");
+
+    async function loadAnnouncements() {
+      const data = await api("/api/admin/announcements");
+      const list = data.announcements || [];
+      document.getElementById("announcementsList").innerHTML = list.length ? list.map((a) => `
+        <div class="item-card ${a.is_active ? "" : "resolved"}">
+          <div class="item-head">
+            <div class="item-meta">
+              <span class="chip ${a.level === "warning" ? "amber" : a.level === "success" ? "green" : "blue"}">${esc(a.level.toUpperCase())}</span>
+              <strong>${esc(state.lang === "en" ? (a.title_en || a.title_ar) : a.title_ar)}</strong>
+            </div>
+            <div class="item-meta">
+              <button class="btn btn-sm" onclick="toggleAnn('${esc(a.id)}', ${!a.is_active})">${a.is_active ? (state.lang === "en" ? "Disable" : "إيقاف") : (state.lang === "en" ? "Enable" : "تفعيل")}</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteAnn('${esc(a.id)}')">✕</button>
+            </div>
+          </div>
+          <div class="item-body">${esc(state.lang === "en" ? (a.body_en || a.body_ar) : a.body_ar)}</div>
+        </div>
+      `).join("") : `<div class="empty-state">${state.lang === "en" ? "No announcements yet." : "لا توجد إعلانات بعد."}</div>`;
+    }
+    window.toggleAnn = async (id, nextVal) => { await api(`/api/admin/announcements/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ is_active: nextVal }) }); showToast(t("savedMsg")); await loadAnnouncements(); };
+    window.deleteAnn = async (id) => { await api(`/api/admin/announcements/${encodeURIComponent(id)}`, { method: "DELETE" }); showToast(t("savedMsg")); await loadAnnouncements(); };
+    document.getElementById("createAnnBtn").onclick = async () => {
+      const title_ar = document.getElementById("annTitleAr").value.trim();
+      const title_en = document.getElementById("annTitleEn").value.trim();
+      const body_ar = document.getElementById("annBodyAr").value.trim();
+      const body_en = document.getElementById("annBodyEn").value.trim();
+      const level = document.getElementById("annLevel").value;
+      if (!title_ar) { showToast(state.lang === "en" ? "Enter title first" : "أدخل عنوان الإعلان أولاً"); return; }
+      await api("/api/admin/announcements", { method: "POST", body: JSON.stringify({ title_ar, title_en, body_ar, body_en, level, is_active: true }) });
+      ["annTitleAr","annTitleEn","annBodyAr","annBodyEn"].forEach((id) => document.getElementById(id).value = "");
+      showToast(t("savedMsg"));
+      await loadAnnouncements();
+    };
+
+    async function loadUsage() {
+      const d = await api("/api/admin/usage");
+      const tot = d.totals;
+      document.getElementById("usageKpiGrid").innerHTML = [
+        { label: state.lang === "en" ? "Today Tokens (Est.)" : "التوكنات اليوم (تقديري)", val: tot.today_tokens_est, sub: `${tot.today_requests} req`, icon: "⚡", color: "#38bdf8" },
+        { label: state.lang === "en" ? "Total Tokens (Est.)" : "إجمالي التوكنات", val: tot.tokens_est, sub: `${tot.requests} req`, icon: "📈", color: "#818cf8" },
+        { label: state.lang === "en" ? "RAG Uploads" : "حجم ملفات RAG", val: tot.uploads_mb + " MB", sub: `Guest cap: ${tot.guest_daily_quota_tokens}`, icon: "📦", color: "#10b981" },
+      ].map((k) => `<div class="kpi-card" style="--kpi-color:${k.color}"><div class="kpi-top"><span class="kpi-label">${esc(k.label)}</span><span class="kpi-icon">${k.icon}</span></div><div class="kpi-value">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join("");
+      document.getElementById("usageTableBody").innerHTML = (d.top_users || []).map((u) => `
+        <tr><td><strong>${esc(u.name)}</strong><div style="font-size:11px;color:var(--muted)" dir="ltr">${esc(u.email || u.user_id.slice(0,12))}</div></td><td><span class="chip ${u.is_guest ? "amber" : "green"}">${u.is_guest ? t("guest") : t("registered")}</span></td><td>${u.requests}</td><td>${u.tokens_est}</td><td>${u.uploads_mb}</td></tr>
+      `).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--muted);">—</td></tr>`;
+    }
+
+    window.downloadCsv = async (kind) => {
+      const res = await fetch(`/api/admin/export/${kind}.csv`, { headers: { Authorization: "Bearer " + state.token } });
+      if (!res.ok) { showToast("Export failed"); return; }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `tobi_${kind}.csv`; a.click();
+      URL.revokeObjectURL(url);
+      showToast(t("savedMsg"));
+    };
+
+    async function loadAudit() {
+      const d = await api("/api/admin/audit-logs");
+      const logs = d.logs || [];
+      document.getElementById("auditLogList").innerHTML = logs.length ? logs.map((l) => `
+        <div class="feed-item">
+          <div class="feed-dot" style="background:#818cf8"></div>
+          <div class="feed-body">
+            <div class="feed-title"><span>${esc(l.action)} • ${esc(l.admin_label)}</span><span class="feed-time">${esc(fmtDate(l.created_at))}</span></div>
+            <div class="feed-sub">${esc(l.target_type)} ${esc(l.target_id)} ${l.details ? "— " + esc(l.details) : ""}</div>
+          </div>
+        </div>
+      `).join("") : `<div class="empty-state">${state.lang === "en" ? "No audit entries yet." : "لا توجد عمليات مسجلة بعد."}</div>`;
+    }
+
+    applyPrefs();
+    if (state.token) {
+      api("/api/admin/me").then(() => showDashboard()).catch(() => handleLogout(false));
+    }
+  </script>
+</body>
+</html>

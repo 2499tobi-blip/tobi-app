@@ -62,6 +62,28 @@ class Settings:
     cors_allow_origins: tuple[str, ...]
     enable_local_tools: bool
     enable_file_tools: bool
+    feedback_notify_email: str = "2499tobi@gmail.com"
+    feedback_whatsapp_number: str = "249909520542"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str = "2499tobi@gmail.com"
+    smtp_password: str | None = None
+    smtp_from_email: str = "2499tobi@gmail.com"
+    smtp_use_tls: bool = True
+    resend_api_key: str | None = None
+    resend_from_email: str = "Tobi AI <onboarding@resend.dev>"
+    callmebot_whatsapp_apikey: str | None = None
+    feedback_whatsapp_webhook_url: str | None = None
+    public_logo_url: str | None = None
+    public_base_url: str | None = None
+    whatsapp_cloud_token: str | None = None
+    whatsapp_phone_number_id: str | None = None
+    ultramsg_instance_id: str | None = None
+    ultramsg_token: str | None = None
+    green_api_id: str | None = None
+    green_api_token: str | None = None
+    admin_password: str | None = None
+    admin_emails: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -96,6 +118,31 @@ class Settings:
         chat_provider = os.getenv("TOBI_CHAT_PROVIDER", "groq").strip().lower()
         if chat_provider not in {"groq", "ollama"}:
             raise ValueError("TOBI_CHAT_PROVIDER must be 'groq' or 'ollama'")
+        feedback_notify_email = os.getenv(
+            "FEEDBACK_NOTIFY_EMAIL", "2499tobi@gmail.com"
+        ).strip()
+        feedback_whatsapp_number = "".join(
+            ch
+            for ch in os.getenv("FEEDBACK_WHATSAPP_NUMBER", "249909520542")
+            if ch.isdigit()
+        )
+        smtp_username = (
+            os.getenv("SMTP_USERNAME")
+            or os.getenv("SMTP_USER")
+            or feedback_notify_email
+        ).strip()
+        raw_smtp_pw = (os.getenv("SMTP_PASSWORD") or "").strip()
+        if (
+            raw_smtp_pw
+            and len(raw_smtp_pw) == 19
+            and raw_smtp_pw.count(" ") == 3
+            and all(len(part) == 4 and part.isalpha() for part in raw_smtp_pw.split(" "))
+        ):
+            raw_smtp_pw = raw_smtp_pw.replace(" ", "")
+        smtp_password = raw_smtp_pw or None
+        smtp_from_email = (
+            os.getenv("SMTP_FROM_EMAIL") or smtp_username or feedback_notify_email
+        ).strip()
         return cls(
             data_dir=data_dir,
             database_path=db_path,
@@ -118,10 +165,10 @@ class Settings:
             ),
             whisper_model_path=Path(whisper_path).expanduser() if whisper_path else None,
             rembg_model_path=Path(rembg_path).expanduser() if rembg_path else None,
-            max_image_bytes=8 * 1024 * 1024,
-            max_video_bytes=50 * 1024 * 1024,
+            max_image_bytes=15 * 1024 * 1024,
+            max_video_bytes=80 * 1024 * 1024,
             max_audio_bytes=25 * 1024 * 1024,
-            max_pdf_bytes=15 * 1024 * 1024,
+            max_pdf_bytes=25 * 1024 * 1024,
             cors_allow_origins=tuple(
                 item.strip()
                 for item in os.getenv("CORS_ALLOW_ORIGINS", "").split(",")
@@ -129,6 +176,57 @@ class Settings:
             ),
             enable_local_tools=enable_local_tools,
             enable_file_tools=enable_file_tools,
+            feedback_notify_email=feedback_notify_email,
+            feedback_whatsapp_number=feedback_whatsapp_number,
+            smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
+            smtp_port=int(os.getenv("SMTP_PORT", "587")),
+            smtp_username=smtp_username,
+            smtp_password=smtp_password,
+            smtp_from_email=smtp_from_email,
+            smtp_use_tls=_env_bool("SMTP_USE_TLS", True),
+            resend_api_key=(os.getenv("RESEND_API_KEY") or "").strip() or None,
+            resend_from_email=(
+                os.getenv("RESEND_FROM_EMAIL") or "Tobi AI <onboarding@resend.dev>"
+            ).strip(),
+            callmebot_whatsapp_apikey=(
+                os.getenv("CALLMEBOT_WHATSAPP_APIKEY") or ""
+            ).strip()
+            or None,
+            feedback_whatsapp_webhook_url=(
+                os.getenv("FEEDBACK_WHATSAPP_WEBHOOK_URL") or ""
+            ).strip()
+            or None,
+            public_logo_url=(
+                os.getenv("TOBI_PUBLIC_LOGO_URL")
+                or os.getenv("FEEDBACK_LOGO_URL")
+                or ""
+            ).strip()
+            or None,
+            public_base_url=(
+                os.getenv("TOBI_PUBLIC_BASE_URL") or ""
+            ).strip().rstrip("/")
+            or None,
+            whatsapp_cloud_token=(
+                os.getenv("WHATSAPP_CLOUD_TOKEN") or ""
+            ).strip()
+            or None,
+            whatsapp_phone_number_id=(
+                os.getenv("WHATSAPP_PHONE_NUMBER_ID") or ""
+            ).strip()
+            or None,
+            ultramsg_instance_id=(
+                os.getenv("ULTRAMSG_INSTANCE_ID") or ""
+            ).strip()
+            or None,
+            ultramsg_token=(os.getenv("ULTRAMSG_TOKEN") or "").strip() or None,
+            green_api_id=(os.getenv("GREEN_API_ID") or "").strip() or None,
+            green_api_token=(os.getenv("GREEN_API_TOKEN") or "").strip() or None,
+            admin_password=(os.getenv("TOBI_ADMIN_PASSWORD") or "").strip() or None,
+            admin_emails=tuple(
+                item.strip().lower()
+                for item in os.getenv("TOBI_ADMIN_EMAILS", "").split(",")
+                if item.strip()
+            ),
         )
 
 

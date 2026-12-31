@@ -14,5 +14,5 @@ fi
 export PATH="${flutter_root}/bin:${PATH}"
 flutter --version
 flutter pub get --enforce-lockfile
-flutter build web --release --no-web-resources-cdn --no-wasm-dry-run \
+flutter build web --release --no-web-resources-cdn --no-wasm-dry-run --pwa-strategy=none \
   --dart-define=TOBI_API_BASE_URL=https://tobi-api-0m9s.onrender.com

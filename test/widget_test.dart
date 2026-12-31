@@ -11,21 +11,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tobi/chat/chat_store.dart';
 import 'package:tobi/local_api.dart';
 import 'package:tobi/main.dart';
-import 'package:tobi/tobi_character.dart';
+import 'package:tobi/ui/glass_chrome.dart';
 
 void main() {
-  testWidgets('home screen shows the original Tobi character',
+  testWidgets('home screen renders clean glass UI without characters',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: TobiHomeScreen()),
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.byType(TobiCharacterIllustration), findsOneWidget);
-    expect(
-      find.bySemanticsLabel('توبي، شخصية أنمي أصلية كاملة بقناع ورداء كحلي'),
-      findsOneWidget,
-    );
+    expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
+    expect(find.text('تعديل الصور'), findsOneWidget);
+    expect(find.text('تعديل الفيديوهات'), findsOneWidget);
+    expect(find.text('تعديل صور وفيديو'), findsNothing);
+    expect(find.byType(GlassBottomDock), findsOneWidget);
+    expect(find.text('إضافة شخصية'), findsNothing);
+    expect(find.text('الشخصيات'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -35,12 +37,10 @@ void main() {
       const MaterialApp(home: TobiHomeScreen(showCharacter: false)),
     );
 
-    expect(find.text('أهلاً، أنا توبي'), findsOneWidget);
-    expect(find.text('اكتب رسالتك لتوبي'), findsOneWidget);
-    expect(find.byTooltip('تسجيل الدخول بالبريد الإلكتروني'), findsOneWidget);
-    expect(find.byTooltip('تسجيل الدخول بفيسبوك'), findsOneWidget);
-    expect(find.text('تسجيل الدخول'), findsNothing);
-    expect(find.text('إنشاء حساب'), findsNothing);
+    expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
+    expect(find.text('اكتب أو تحدّث مع توبي بالعربية الفصحى...'), findsOneWidget);
+    expect(find.byTooltip('الحساب وتسجيل الدخول'), findsOneWidget);
+    expect(find.byTooltip('تسجيل الدخول بفيسبوك'), findsNothing);
     expect(find.text('تسجيل الخروج'), findsNothing);
   });
 
@@ -171,15 +171,19 @@ void main() {
   testWidgets('email form switches mode and keeps entered email',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: SignInScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('أهلاً بك!'), findsOneWidget);
+    expect(find.text('تسجيل حساب'), findsOneWidget);
+    expect(find.text('الدخول كضيف'), findsOneWidget);
 
     await tester.enterText(
         find.byType(TextFormField).first, 'user@example.com');
-    await tester.tap(find.text('إنشاء حساب'));
+    await tester.tap(find.text('تسجيل حساب'));
     await tester.pumpAndSettle();
 
     expect(find.text('user@example.com'), findsOneWidget);
-    expect(find.text('كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل.'),
-        findsOneWidget);
+    expect(find.text('إنشاء الحساب والدخول'), findsOneWidget);
     expect(find.byTooltip('إظهار كلمة المرور'), findsOneWidget);
 
     await tester.tap(find.byTooltip('إظهار كلمة المرور'));

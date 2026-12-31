@@ -1,12 +1,12 @@
 {
-    "name": "tobi",
-    "short_name": "tobi",
+    "name": "Tobi • AI | توبي الذكي",
+    "short_name": "Tobi AI",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#070B14",
+    "theme_color": "#38BDF8",
+    "description": "الرفيق الذكي — محادثة، أستاذ خصوصي بـ RAG، أدوات الصور والفيديو والملفات، تحكم حي، و10 ألعاب أوفلاين.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

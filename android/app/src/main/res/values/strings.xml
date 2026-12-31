@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Tobi السوداني</string>
+    <string name="tobi_accessibility_desc">يمكّن توبي لايف من قراءة الشاشة وتنفيذ أوامرك الصوتية مثل التمرير وفتح الإشعارات.</string>
+</resources>

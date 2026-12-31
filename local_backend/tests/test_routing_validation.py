@@ -66,9 +66,9 @@ def test_generate_chat_uses_focused_multilingual_model_prompt(
     assert payload["think"] is False
     assert payload["options"] == {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
     system_prompt = payload["messages"][0]["content"]
-    assert "fluent, clear Arabic" in system_prompt
-    assert "explain conclusions briefly when helpful" in system_prompt
-    assert "do not repeat or translate the question unless asked" in system_prompt
+    assert "eloquent Modern Standard Arabic" in system_prompt
+    assert "Modern Standard Arabic" in system_prompt
+    assert "without repeating or translating the question" in system_prompt
     assert '"japanese"' not in system_prompt
     assert "/no_think" in system_prompt
 
@@ -128,7 +128,8 @@ def test_generate_chat_uses_groq_chat_completions_for_multilingual_chat(
         {"role": "user", "content": "سؤال سابق"},
         {"role": "user", "content": "ساعدني أراجع الكود وأصلح المشكلة خطوة بخطوة"},
     ]
-    assert "fluent, clear Arabic" in payload["messages"][0]["content"]
+    assert "eloquent Modern Standard Arabic" in payload["messages"][0]["content"]
+    assert "Modern Standard Arabic" in payload["messages"][0]["content"]
     response_format = payload["response_format"]
     assert response_format["type"] == "json_schema"
     assert response_format["json_schema"]["strict"] is True
@@ -255,6 +256,19 @@ def test_guest_token_chat_auth_and_persistence(monkeypatch: pytest.MonkeyPatch, 
     from dataclasses import replace
     from local_backend.app.routes import chat as chat_routes
 
+    from local_backend.app import config as app_config
+
+    monkeypatch.setattr(
+        app_config,
+        "settings",
+        replace(
+            settings,
+            database_path=tmp_path / "test.sqlite3",
+            data_dir=tmp_path / "data",
+            resend_api_key=None,
+            smtp_password=None,
+        ),
+    )
     monkeypatch.setattr(
         database, "settings", replace(settings, database_path=tmp_path / "test.sqlite3")
     )
@@ -279,7 +293,7 @@ def test_guest_token_chat_auth_and_persistence(monkeypatch: pytest.MonkeyPatch, 
         assert client.post(
             "/auth/login", json={"email": "user@example.com", "password": "secure-password"}
         ).status_code == 200
-        assert client.post("/auth/password-reset", json={"email": "user@example.com"}).status_code == 501
+        assert client.post("/auth/password-reset", json={"email": "user@example.com"}).status_code == 503
 
         first = client.post("/auth/guest", json={"device_id": "flutter-device-123"})
         assert first.status_code == 200
@@ -377,6 +391,9 @@ def test_hosted_file_routes_and_shared_video_router_are_registered_once() -> Non
     assert "/documents/read" in paths
     assert "/documents/ask" in paths
     assert "/documents/edit" in paths
+    assert "/audio/transcribe" in paths
+    assert "/tutor/lesson" in paths
+    assert "/songs/recognize" in paths
 
 
 def test_combined_local_and_file_routes_register_video_once(
@@ -660,3 +677,504 @@ def test_database_adds_assistant_fields_to_existing_messages_table(tmp_path) -> 
     columns = {row[1] for row in connection.execute("PRAGMA table_info(messages)")}
     connection.close()
     assert columns == {"id", "chat_id", "user_id", "role", "content", "created_at", "emotion"}
+
+
+def test_msa_fluency_polisher_and_code_preservation() -> None:
+    from local_backend.app.arabic_fluency import (
+        needs_msa_rewrite,
+        polish_msa_reply,
+    )
+
+    sample = (
+        "حبابك يا زول، لو عايز مساعدة هسه.\n"
+        "```python\n"
+        "status = 'هسه شنو داير كدا'\n"
+        "```\n"
+        "دي كويس شديد وطوالي بنبدأ."
+    )
+    polished = polish_msa_reply(sample, "Arabic")
+    assert "مرحباً بك" in polished
+    assert "إذا أردت" in polished
+    assert "الآن" in polished
+    assert "ممتاز جداً" in polished
+    assert "مباشرة" in polished
+    assert "status = 'هسه شنو داير كدا'" in polished
+    assert needs_msa_rewrite("مرحباً يا زول، كيفنك هسه؟") is True
+    assert (
+        needs_msa_rewrite("مرحباً بك، يسعدني أن أساعدك في ترتيب خطوات مشروعك بكل وضوح.")
+        is False
+    )
+    assert polish_msa_reply("Good morning", "English") == "Good morning"
+
+
+def test_real_email_validation_and_user_profile_updates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from dataclasses import replace
+    from PIL import Image
+    from local_backend.app.routes import chat as chat_routes
+
+    patched_cfg = replace(
+        settings,
+        database_path=tmp_path / "profile.sqlite3",
+        data_dir=tmp_path / "profile-data",
+    )
+    monkeypatch.setattr(database, "settings", patched_cfg)
+    monkeypatch.setattr(main_module, "settings", patched_cfg)
+    monkeypatch.setattr(chat_routes, "settings", patched_cfg)
+
+    with TestClient(main_module.app) as client:
+        bad_reg = client.post(
+            "/auth/register",
+            json={"email": "invalid@.com", "password": "strong-password-1"},
+        )
+        assert bad_reg.status_code == 422
+
+        reg = client.post(
+            "/auth/register",
+            json={
+                "email": "Student.Ahmed@University.EDU",
+                "password": "strong-password-1",
+                "display_name": "أحمد محمد",
+            },
+        )
+        assert reg.status_code == 201
+        reg_data = reg.json()
+        assert reg_data["user"]["email"] == "student.ahmed@university.edu"
+        assert reg_data["user"]["display_name"] == "أحمد محمد"
+        assert reg_data["user"]["avatar_data"] == ""
+        headers = {"Authorization": f"Bearer {reg_data['access_token']}"}
+
+        # Update username via PATCH /auth/profile
+        patched = client.patch(
+            "/auth/profile",
+            json={"display_name": "أحمد المهندس"},
+            headers=headers,
+        )
+        assert patched.status_code == 200
+        assert patched.json()["user"]["display_name"] == "أحمد المهندس"
+        assert patched.json()["user"]["email"] == "student.ahmed@university.edu"
+
+        # Upload custom profile picture
+        buf = io.BytesIO()
+        Image.new("RGB", (400, 300), color=(30, 120, 220)).save(buf, format="PNG")
+        avatar_res = client.post(
+            "/auth/profile/avatar",
+            files={"file": ("avatar.png", buf.getvalue(), "image/png")},
+            headers=headers,
+        )
+        assert avatar_res.status_code == 200
+        avatar_uri = avatar_res.json()["user"]["avatar_data"]
+        assert avatar_uri.startswith("data:image/jpeg;base64,")
+
+        # Verify persisted across /auth/login & /auth/me
+        logged = client.post(
+            "/auth/login",
+            json={"email": "student.ahmed@university.edu", "password": "strong-password-1"},
+        )
+        assert logged.status_code == 200
+        logged_user = logged.json()["user"]
+        assert logged_user["display_name"] == "أحمد المهندس"
+        assert logged_user["avatar_data"] == avatar_uri
+        assert logged_user["email"] == "student.ahmed@university.edu"
+
+        # Clear avatar
+        cleared = client.patch(
+            "/auth/profile",
+            json={"clear_avatar": True},
+            headers=headers,
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["user"]["avatar_data"] == ""
+
+        # Submit and list user feedback (with 5-star and 4-star ratings + community feed)
+        fb_res = client.post(
+            "/feedback",
+            json={
+                "comment": "التطبيق رائع وسريع بالعربية الفصحى!",
+                "rating": 5,
+                "category": "rating",
+            },
+            headers=headers,
+        )
+        assert fb_res.status_code == 201
+        fb_payload = fb_res.json()
+        assert fb_payload["feedback"]["comment"] == "التطبيق رائع وسريع بالعربية الفصحى!"
+        assert fb_payload["feedback"]["rating"] == 5
+        assert fb_payload["feedback"]["category"] == "rating"
+        assert fb_payload["delivery"]["email_recipient"] == "2499tobi@gmail.com"
+        assert fb_payload["delivery"]["whatsapp_number"] == "249909520542"
+        assert fb_payload["delivery"]["logo_attached"] is True
+        assert fb_payload["delivery"]["card_attached"] is True
+        assert len(fb_payload["delivery"]["card_image_b64"]) > 200
+        assert fb_payload["delivery"]["whatsapp_url"].startswith(
+            "https://wa.me/249909520542?text="
+        )
+        assert fb_payload["delivery"]["mailto_url"].startswith(
+            "mailto:2499tobi@gmail.com?"
+        )
+
+        # Signed card image + OpenGraph share preview routes
+        import base64 as _b64
+        from PIL import Image as _PilImage
+        decoded_card = _b64.b64decode(fb_payload["delivery"]["card_image_b64"])
+        with _PilImage.open(io.BytesIO(decoded_card)) as rendered_im:
+            assert rendered_im.width == 900
+            assert rendered_im.height >= 400
+
+        fb_id = fb_payload["feedback"]["id"]
+        from local_backend.app.feedback_card import sign_card_token
+        sig = sign_card_token(tmp_path / "profile-data", fb_id)
+        card_res = client.get(f"/feedback/card/{fb_id}.png?sig={sig}")
+        assert card_res.status_code == 200
+        assert card_res.headers["content-type"].startswith("image/png")
+        assert client.get(f"/feedback/card/{fb_id}.png?sig=invalid-sig").status_code == 403
+        og_res = client.get(f"/feedback/share/{fb_id}?sig={sig}")
+        assert og_res.status_code == 200
+        assert "og:image" in og_res.text
+
+        # 4-star feedback + brand logo / share endpoints + private user history
+        fb_four = client.post(
+            "/feedback",
+            json={
+                "comment": "تقييم 4 نجمات وتجربة مميزة",
+                "rating": 4,
+            },
+            headers=headers,
+        )
+        assert fb_four.status_code == 201
+        assert fb_four.json()["feedback"]["rating"] == 4
+
+        logo_res = client.get("/brand/logo")
+        assert logo_res.status_code == 200
+        assert logo_res.headers["content-type"].startswith("image/png")
+
+        share_res = client.get("/brand/share")
+        assert share_res.status_code == 200
+        assert "og:image" in share_res.text
+
+        listed = client.get("/feedback", headers=headers)
+        assert listed.status_code == 200
+        assert len(listed.json()["feedback"]) == 2
+        assert client.get("/feedback/community").status_code == 404
+
+
+def test_feedback_notifier_dispatches_smtp_and_whatsapp_when_configured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import asyncio
+    import base64
+    from dataclasses import replace
+    from local_backend.app import feedback_notifier
+
+    smtp_calls: list[dict[str, object]] = []
+    http_calls: list[tuple[str, dict[str, object]]] = []
+
+    def fake_smtp(**kwargs: object) -> None:
+        smtp_calls.append(kwargs)
+
+    class FakeResponse:
+        status_code = 200
+
+    class FakeAsyncClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeAsyncClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> bool:
+            return False
+
+        async def get(self, url: str, params: dict[str, object] | None = None):
+            http_calls.append((url, params or {}))
+            return FakeResponse()
+
+    monkeypatch.setattr(feedback_notifier, "_send_smtp_email_sync", fake_smtp)
+    monkeypatch.setattr(feedback_notifier.httpx, "AsyncClient", FakeAsyncClient)
+
+    configured = replace(
+        settings,
+        database_path=tmp_path / "notify.sqlite3",
+        feedback_notify_email="2499tobi@gmail.com",
+        feedback_whatsapp_number="249909520542",
+        smtp_username="2499tobi@gmail.com",
+        smtp_password="app-password-demo",
+        smtp_from_email="2499tobi@gmail.com",
+        callmebot_whatsapp_apikey="cb-key-demo",
+        resend_api_key=None,
+        feedback_whatsapp_webhook_url=None,
+    )
+
+    sample_card_b64 = base64.b64encode(b"\x89PNG\r\n\x1a\ncard-bytes").decode("ascii")
+    report = asyncio.run(
+        feedback_notifier.deliver_feedback_notifications(
+            config=configured,
+            comment="رسالة اختبار للإيميل والواتساب",
+            user={"id": "u-1", "email": "user@example.com", "display_name": "سارة"},
+            created_at="2026-12-25T16:00:00+00:00",
+            feedback_id="fb-99",
+            rating=5,
+            category="rating",
+            card_image_b64=sample_card_b64,
+        )
+    )
+
+    assert report["email_sent"] is True
+    assert report["whatsapp_sent"] is True
+    assert report["channels_sent"] == ["email", "whatsapp"]
+    assert report["logo_attached"] is True
+    assert report["card_attached"] is True
+    assert len(smtp_calls) == 1
+    assert smtp_calls[0]["recipient_email"] == "2499tobi@gmail.com"
+    assert smtp_calls[0]["logo_bytes"] is not None
+    assert smtp_calls[0]["card_bytes"] is not None
+    assert "cid:tobi-logo" in str(smtp_calls[0]["html_body"])
+    assert "cid:tobi-card" in str(smtp_calls[0]["html_body"])
+    assert "★★★★★" in str(smtp_calls[0]["body_text"])
+    assert "السلام عليكم ورحمة الله وبركاته" in str(smtp_calls[0]["body_text"])
+    assert "رسالة اختبار للإيميل والواتساب" in str(smtp_calls[0]["body_text"])
+    assert len(http_calls) == 1
+    assert http_calls[0][0] == "https://api.callmebot.com/whatsapp.php"
+    assert http_calls[0][1]["phone"] == "249909520542"
+    assert http_calls[0][1]["apikey"] == "cb-key-demo"
+
+    complaint_text = feedback_notifier.format_feedback_message(
+        comment="توجد مشكلة بطء في الرد الصوتي",
+        sender_label="خالد",
+        created_at="2026-12-25T16:05:00+00:00",
+        feedback_id="fb-100",
+        rating=2,
+        kind="complaint",
+    )
+    assert "شكوى رسمية" in complaint_text
+    assert "★★☆☆☆" in complaint_text
+
+    from PIL import Image as _PilImage
+    from local_backend.app.feedback_card import render_official_feedback_card_png
+
+    short_png = render_official_feedback_card_png(
+        comment="ممتاز جداً",
+        sender_label="أحمد",
+        created_at="2026-12-25T16:00:00+00:00",
+        feedback_id="fb-short",
+        rating=5,
+        kind="rating",
+    )
+    long_comment = "\n".join(
+        [
+            "السلام عليكم أود تقديم شكوى مفصلة حول بطء الاستجابة في بعض الأوقات مع تفاصيل طويلة جداً تمتد عبر عدة أسطر متتالية للتأكد من توسع الصورة.",
+            "سطر ثانٍ طويل يشرح التجربة بالتفصيل مع نص متواصل بدون مسافات: " + ("توبي" * 28),
+            "سطر ثالث مع ملاحظات إضافية شاملة.",
+        ]
+    )
+    long_png = render_official_feedback_card_png(
+        comment=long_comment,
+        sender_label="أحمد (very.long.email.address@university.example.com)",
+        created_at="2026-12-25T16:00:00+00:00",
+        feedback_id="fb-long",
+        rating=4,
+        kind="complaint",
+    )
+    with _PilImage.open(io.BytesIO(short_png)) as s_im, _PilImage.open(io.BytesIO(long_png)) as l_im:
+        assert s_im.width == 900
+        assert l_im.width == 900
+        assert l_im.height > s_im.height + 160
+
+
+def test_otp_reset_sessions_streaming_chat_crud_and_pdf_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import re as _re
+    from dataclasses import replace
+    from local_backend.app import auth as auth_module
+    from local_backend.app import config as app_config
+    from local_backend.app.routes import chat as chat_routes
+
+    test_cfg = replace(
+        settings,
+        database_path=tmp_path / "full.sqlite3",
+        data_dir=tmp_path / "data",
+        resend_api_key="re_test_123",
+    )
+    monkeypatch.setattr(app_config, "settings", test_cfg)
+    monkeypatch.setattr(database, "settings", test_cfg)
+    monkeypatch.setattr(main_module, "settings", test_cfg)
+    monkeypatch.setattr(chat_routes, "settings", test_cfg)
+
+    sent_emails: list[dict[str, str]] = []
+
+    async def fake_send_email(
+        config, *, recipient: str, subject: str, text_body: str, html_body: str
+    ) -> tuple[bool, str | None]:
+        del config, html_body
+        sent_emails.append(
+            {"recipient": recipient, "subject": subject, "text": text_body}
+        )
+        return True, "resend"
+
+    monkeypatch.setattr(auth_module, "send_transactional_email", fake_send_email)
+
+    async def fake_stream_chat(
+        message,
+        history,
+        translation_language,
+        search_context="",
+        *,
+        persona_instructions=None,
+    ):
+        del history, translation_language, search_context, persona_instructions
+        for chunk in ["أهلاً ", f"بك في {message}"]:
+            yield chunk
+
+    monkeypatch.setattr(chat_routes, "stream_chat", fake_stream_chat)
+
+    with TestClient(main_module.app) as client:
+        caps = client.get("/auth/capabilities")
+        assert caps.status_code == 200
+        assert caps.json()["otp_email_enabled"] is True
+
+        # 1) Registration OTP flow
+        otp_req = client.post(
+            "/auth/send-otp",
+            json={"email": "student@example.com", "purpose": "register"},
+        )
+        assert otp_req.status_code == 200
+        assert otp_req.json()["sent"] is True
+        code_match = _re.search(r"(\d{6})", sent_emails[-1]["text"])
+        assert code_match is not None
+        reg_code = code_match.group(1)
+
+        bad_reg = client.post(
+            "/auth/register",
+            json={
+                "email": "student@example.com",
+                "password": "password123",
+                "display_name": "طالب",
+                "otp_code": "000000" if reg_code != "000000" else "111111",
+            },
+        )
+        assert bad_reg.status_code == 400
+
+        reg_ok = client.post(
+            "/auth/register",
+            json={
+                "email": "student@example.com",
+                "password": "password123",
+                "display_name": "طالب",
+                "otp_code": reg_code,
+            },
+            headers={"User-Agent": "TobiPhone/1.0"},
+        )
+        assert reg_ok.status_code == 201
+        token_1 = reg_ok.json()["access_token"]
+
+        # Second device sign-in -> 2 active sessions
+        login_2 = client.post(
+            "/auth/login",
+            json={"email": "student@example.com", "password": "password123"},
+            headers={"User-Agent": "ChromeWeb/2.0"},
+        )
+        assert login_2.status_code == 200
+        token_2 = login_2.json()["access_token"]
+        hdr2 = {"Authorization": f"Bearer {token_2}"}
+
+        sessions_resp = client.get("/auth/sessions", headers=hdr2)
+        assert sessions_resp.status_code == 200
+        sessions = sessions_resp.json()["sessions"]
+        assert len(sessions) == 2
+        assert sum(1 for s in sessions if s["is_current"]) == 1
+
+        # Change password & revoke other sessions
+        ch_pw = client.post(
+            "/auth/change-password",
+            json={
+                "current_password": "password123",
+                "new_password": "newpass-9876",
+                "revoke_other_sessions": True,
+            },
+            headers=hdr2,
+        )
+        assert ch_pw.status_code == 200
+        assert ch_pw.json()["revoked_other_sessions"] == 1
+        assert (
+            client.get(
+                "/auth/me", headers={"Authorization": f"Bearer {token_1}"}
+            ).status_code
+            == 401
+        )
+
+        # Password reset OTP + confirm
+        reset_req = client.post(
+            "/auth/password-reset", json={"email": "student@example.com"}
+        )
+        assert reset_req.status_code == 200
+        reset_code = _re.search(r"(\d{6})", sent_emails[-1]["text"]).group(1)
+        reset_ok = client.post(
+            "/auth/password-reset/confirm",
+            json={
+                "email": "student@example.com",
+                "code": reset_code,
+                "new_password": "resetpass-5555",
+            },
+        )
+        assert reset_ok.status_code == 200
+        fresh_tok = reset_ok.json()["access_token"]
+        hdr = {"Authorization": f"Bearer {fresh_tok}"}
+
+        # 2) Chat CRUD + Search + Pin + Streaming SSE
+        c1 = client.post("/chats", json={"title": "درس الرياضيات"}, headers=hdr).json()["chat"]
+        c2 = client.post("/chats", json={"title": "مشروع بايثون"}, headers=hdr).json()["chat"]
+
+        sse_resp = client.post(
+            f"/chats/{c1['id']}/messages/stream",
+            json={"message": "المعادلات"},
+            headers=hdr,
+        )
+        assert sse_resp.status_code == 200
+        assert "event: delta" in sse_resp.text
+        assert "event: done" in sse_resp.text
+        assert "أهلاً بك في المعادلات" in sse_resp.text
+
+        # Pin c2 to appear first & rename c1
+        patched = client.patch(
+            f"/chats/{c2['id']}",
+            json={"pinned": True, "title": "بايثون المتقدم"},
+            headers=hdr,
+        )
+        assert patched.status_code == 200
+        assert patched.json()["chat"]["pinned"] is True
+        assert patched.json()["chat"]["title"] == "بايثون المتقدم"
+
+        listed = client.get("/chats", headers=hdr).json()["chats"]
+        assert [c["id"] for c in listed] == [c2["id"], c1["id"]]
+
+        searched = client.get("/chats", params={"q": "المعادلات"}, headers=hdr).json()["chats"]
+        assert [c["id"] for c in searched] == [c1["id"]]
+
+        deleted = client.delete(f"/chats/{c2['id']}", headers=hdr)
+        assert deleted.status_code == 200
+        assert deleted.json()["deleted"] is True
+
+        # 3) PDF Export
+        pdf_res = client.post(
+            "/export/pdf",
+            json={
+                "title": "شرح المعادلة الخطية",
+                "subtitle": "مادة الرياضيات",
+                "filename": "math_lesson",
+                "sections": [
+                    {
+                        "heading": "الخطوة 1",
+                        "expression": "2x + 6 = 14",
+                        "body": "نطرح 6 من الطرفين فنحصل على 2x = 8 ثم x = 4.",
+                    }
+                ],
+            },
+            headers=hdr,
+        )
+        assert pdf_res.status_code == 200
+        assert pdf_res.headers["content-type"] == "application/pdf"
+        assert pdf_res.content[:4] == b"%PDF"
+
+

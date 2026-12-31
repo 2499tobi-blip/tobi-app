@@ -10,6 +10,11 @@ python-docx>=1.1,<2
 openpyxl>=3.1,<4
 python-pptx>=1,<2
 pytest>=8,<9
+edge-tts>=6.1.12
+imageio-ffmpeg>=0.5.1
+fpdf2>=2.8.0
+arabic-reshaper>=3.0.0
+python-bidi>=0.6.0
 
 # Optional features:
 # pip install rembg                 # local image background removal
