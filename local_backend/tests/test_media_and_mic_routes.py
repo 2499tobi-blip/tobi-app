@@ -185,6 +185,43 @@ def test_video_probe_and_edit_with_bundled_ffmpeg(
     assert len(edited.content) > 500
 
 
+def test_video_probe_normalizes_ffprobe_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    import json
+    import types
+
+    monkeypatch.setattr(
+        main_module, "settings", replace(settings, data_dir=tmp_path / "vid-probe-data")
+    )
+    app = main_module.create_app(replace(settings, enable_local_tools=True))
+    app.dependency_overrides[video.current_user] = lambda: {"id": "user-1"}
+    monkeypatch.setattr(video, "_ffprobe_bin", lambda: "ffprobe")
+    monkeypatch.setattr(
+        video,
+        "_run",
+        lambda *_args, **_kwargs: types.SimpleNamespace(
+            stdout=json.dumps(
+                {
+                    "streams": [{"codec_type": "video", "width": 1280, "height": 720}],
+                    "format": {"duration": "3.5"},
+                }
+            ).encode("utf-8")
+        ),
+    )
+    client = TestClient(app)
+    probed = client.post(
+        "/video/probe",
+        files={"file": ("clip.mp4", b"fake-mp4-bytes", "video/mp4")},
+    )
+    assert probed.status_code == 200
+    body = probed.json()
+    assert body["width"] == 1280
+    assert body["height"] == 720
+    assert body["duration"] == 3.5
+    assert body["has_audio"] is False
+
+
 def test_audio_transcribe_uses_groq_whisper(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

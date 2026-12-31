@@ -71,10 +71,10 @@ def system_status() -> dict[str, Any]:
     except Exception:
         disk_free_mb = 0
 
-    provider = "ollama"
+    provider = getattr(app_config.settings, "chat_provider", "ollama") or "ollama"
     if app_config.settings.groq_api_key:
         provider = "groq"
-    elif app_config.settings.gemini_api_key:
+    elif getattr(app_config.settings, "gemini_api_key", None):
         provider = "gemini"
 
     return {

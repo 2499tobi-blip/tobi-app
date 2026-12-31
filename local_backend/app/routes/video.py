@@ -383,9 +383,22 @@ async def probe(
                 [ffprobe_exe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)]
             )
             try:
-                return json.loads(result.stdout)
+                payload = json.loads(result.stdout)
             except json.JSONDecodeError as exc:
                 raise HTTPException(status_code=502, detail="ffprobe returned invalid JSON") from exc
+            streams = payload.get("streams") or []
+            video_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
+            has_audio = any(s.get("codec_type") == "audio" for s in streams)
+            raw_dur = (payload.get("format") or {}).get("duration") or video_stream.get("duration")
+            try:
+                duration_val = float(raw_dur) if raw_dur is not None else None
+            except (TypeError, ValueError):
+                duration_val = None
+            payload.setdefault("duration", duration_val)
+            payload.setdefault("width", video_stream.get("width"))
+            payload.setdefault("height", video_stream.get("height"))
+            payload.setdefault("has_audio", has_audio)
+            return payload
         info = _probe_via_ffmpeg(path)
         return {
             "format": {

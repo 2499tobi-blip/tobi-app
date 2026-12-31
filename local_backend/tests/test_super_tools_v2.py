@@ -13,7 +13,17 @@ def _guest_headers(client: TestClient, device_id: str = "super-v2-dev") -> dict[
 
 
 def test_super_tools_v2_endpoints(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from local_backend.app import config as app_config
+    from local_backend.app.routes import super_tools
+
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        super_tools.app_config,
+        "settings",
+        replace(app_config.settings, groq_api_key=None),
+    )
     app = create_app()
     with TestClient(app) as client:
         # 1. System Status (#42)
