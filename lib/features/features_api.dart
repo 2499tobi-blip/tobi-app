@@ -267,7 +267,8 @@ class SharedChatInfo {
   static String? extractToken(String rawInput) {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) return null;
-    final roomParam = RegExp(r'[?&]room=([A-Za-z0-9_-]{4,24})').firstMatch(trimmed);
+    final roomParam =
+        RegExp(r'[?&](?:room|share)=([A-Za-z0-9_-]{4,24})').firstMatch(trimmed);
     if (roomParam != null) return roomParam.group(1);
     final pathMatch = RegExp(r'/s/([A-Za-z0-9_-]{4,24})').firstMatch(trimmed);
     if (pathMatch != null) return pathMatch.group(1);

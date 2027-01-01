@@ -166,9 +166,19 @@ class _ShareChatDialogState extends State<_ShareChatDialog> {
   bool _loading = true;
   bool _updating = false;
   bool _copied = false;
+  bool _copiedApp = false;
   bool _allowContinue = true;
   SharedChatInfo? _share;
   String? _error;
+
+  String _appShareUrl(String token) {
+    final base = Uri.base;
+    if (base.scheme == 'http' || base.scheme == 'https') {
+      final path = base.path.isEmpty ? '/' : base.path;
+      return '${base.origin}$path?room=$token';
+    }
+    return 'https://2499tobi-blip.github.io/tobi-app/?room=$token';
+  }
 
   @override
   void initState() {
@@ -403,23 +413,34 @@ class _ShareChatDialogState extends State<_ShareChatDialog> {
                                 child: FilledButton.icon(
                                   onPressed: () async {
                                     await Clipboard.setData(
-                                      ClipboardData(text: _share!.shareUrl),
+                                      ClipboardData(
+                                        text: _appShareUrl(_share!.token),
+                                      ),
                                     );
-                                    if (mounted) setState(() => _copied = true);
+                                    if (mounted) {
+                                      setState(() {
+                                        _copiedApp = true;
+                                        _copied = false;
+                                      });
+                                    }
                                   },
                                   style: FilledButton.styleFrom(
                                     backgroundColor: accent,
                                     foregroundColor: Colors.white,
                                   ),
                                   icon: Icon(
-                                    _copied
+                                    _copiedApp
                                         ? Icons.check_rounded
-                                        : Icons.copy_rounded,
+                                        : Icons.link_rounded,
                                     size: 17,
                                   ),
-                                  label: Text(_copied
-                                      ? (en ? 'Copied!' : 'تم النسخ!')
-                                      : (en ? 'Copy Link' : 'نسخ الرابط')),
+                                  label: Text(_copiedApp
+                                      ? (en
+                                          ? 'App Link Copied!'
+                                          : 'تم نسخ رابط التطبيق!')
+                                      : (en
+                                          ? 'Copy App Chat Link'
+                                          : 'نسخ رابط المحادثة في التطبيق')),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -436,6 +457,36 @@ class _ShareChatDialogState extends State<_ShareChatDialog> {
                                 child: Text(en ? 'Revoke' : 'إلغاء'),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: _share!.shareUrl),
+                                );
+                                if (mounted) {
+                                  setState(() {
+                                    _copied = true;
+                                    _copiedApp = false;
+                                  });
+                                }
+                              },
+                              icon: Icon(
+                                _copied
+                                    ? Icons.check_rounded
+                                    : Icons.copy_rounded,
+                                size: 16,
+                              ),
+                              label: Text(_copied
+                                  ? (en
+                                      ? 'Web Room Link Copied!'
+                                      : 'تم نسخ رابط الغرفة المباشر!')
+                                  : (en
+                                      ? 'Copy Direct Web Room Link'
+                                      : 'نسخ رابط الغرفة المباشر (/s/)')),
+                            ),
                           ),
                         ],
                       ),

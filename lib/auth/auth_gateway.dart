@@ -159,7 +159,10 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
     ).hasMatch(trimmed);
   }
 
-  Future<void> _sendRegisterOtp({bool resend = false}) async {
+  Future<void> _sendRegisterOtp({
+    bool resend = false,
+    bool fallbackDirectOnUnconfigured = true,
+  }) async {
     final email = _emailController.text.trim();
     if (!_validEmail(email)) {
       setState(() => _error = _en
@@ -191,6 +194,16 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
                 : 'تم إرسال رمز تحقق مكوّن من 6 أرقام إلى بريدك الإلكتروني.');
       });
     } on LocalApiException catch (err) {
+      final emailUnconfigured = err.statusCode == 503 ||
+          err.code == 'email-delivery-unconfigured' ||
+          err.message.contains('RESEND_API_KEY') ||
+          err.message.contains('SMTP_PASSWORD');
+      if (fallbackDirectOnUnconfigured &&
+          widget.onSendOtp == null &&
+          emailUnconfigured) {
+        await _completeDirectRegistration();
+        return;
+      }
       if (mounted) {
         setState(() => _error = _mapError(err.code, err.message));
       }
@@ -205,6 +218,40 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
     }
   }
 
+  Future<void> _completeDirectRegistration() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final displayName = _nameController.text.trim();
+    try {
+      final registerFn = widget.onRegisterAccount;
+      if (registerFn != null) {
+        await registerFn(
+          email,
+          password,
+          displayName: displayName,
+        );
+      } else {
+        await LocalApiClient.instance.register(
+          email,
+          password,
+          displayName: displayName,
+        );
+      }
+      if (!mounted) return;
+      widget.onAuthenticated();
+    } on LocalApiException catch (err) {
+      if (mounted) {
+        setState(() => _error = _mapError(err.code, err.message));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = _en
+            ? 'Could not reach the server right now.'
+            : 'تعذر الاتصال بالخادم حالياً.');
+      }
+    }
+  }
+
   Future<void> _submitForm() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final email = _emailController.text.trim();
@@ -212,7 +259,27 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
     final displayName = _nameController.text.trim();
 
     if (_isRegisterMode && !_awaitingRegisterOtp) {
-      await _sendRegisterOtp();
+      if (widget.onSendOtp != null) {
+        await _sendRegisterOtp(fallbackDirectOnUnconfigured: false);
+        return;
+      }
+      setState(() {
+        _busy = true;
+        _error = null;
+        _infoHint = null;
+      });
+      final otpEnabled = await LocalApiClient.instance.isOtpEmailEnabled();
+      if (!mounted) return;
+      if (otpEnabled) {
+        setState(() => _busy = false);
+        await _sendRegisterOtp(fallbackDirectOnUnconfigured: true);
+        return;
+      }
+      try {
+        await _completeDirectRegistration();
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
       return;
     }
 
@@ -223,7 +290,7 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
     });
     try {
       if (_isRegisterMode) {
-        final otp = _otpController.text.trim();
+        final otp = _awaitingRegisterOtp ? _otpController.text.trim() : null;
         final registerFn = widget.onRegisterAccount;
         if (registerFn != null) {
           await registerFn(
@@ -312,9 +379,15 @@ class _TobiAuthGatewayScreenState extends State<TobiAuthGatewayScreen>
             : 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
       'too-many-requests' =>
         en ? 'Too many attempts, please wait a moment.' : 'محاولات كثيرة، انتظر لحظة.',
-      _ => fallback.isEmpty
-          ? (en ? 'Could not sign in.' : 'تعذر تسجيل الدخول.')
-          : fallback,
+      _ => (fallback.contains('RESEND_API_KEY') ||
+              fallback.contains('SMTP_PASSWORD') ||
+              code == 'email-delivery-unconfigured')
+          ? (en
+              ? 'Email verification codes are currently unavailable on this server.'
+              : 'إرسال رموز التحقق عبر البريد غير مفعّل على الخادم حالياً.')
+          : fallback.isEmpty
+              ? (en ? 'Could not sign in.' : 'تعذر تسجيل الدخول.')
+              : fallback,
     };
   }
 

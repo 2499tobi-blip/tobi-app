@@ -12,8 +12,28 @@ AppLauncher createAppLauncherImpl() => const _WebAppLauncher();
 @JS('window.open')
 external JSObject? _jsWindowOpen(String url, String target, [String? features]);
 
+@JS('document')
+external _JsDocument? get _jsDocument;
+
 @JS('navigator')
 external _JsNavigator? get _jsNavigator;
+
+extension type _JsDocument._(JSObject _) implements JSObject {
+  external _JsAnchorElement createElement(String tagName);
+  external _JsElement? get body;
+}
+
+extension type _JsElement._(JSObject _) implements JSObject {
+  external void appendChild(_JsAnchorElement child);
+  external void removeChild(_JsAnchorElement child);
+}
+
+extension type _JsAnchorElement._(JSObject _) implements JSObject {
+  external set href(String value);
+  external set target(String value);
+  external set rel(String value);
+  external void click();
+}
 
 @JS('File')
 extension type _JsFile._(JSObject _) implements JSObject {
@@ -128,8 +148,7 @@ class _WebAppLauncher implements AppLauncher {
       return false;
     }
     if (scheme == 'mailto') {
-      _jsWindowOpen(parsed.toString(), '_self');
-      return true;
+      return _triggerMailtoAnchor(parsed.toString());
     }
     final handle = _jsWindowOpen(
       parsed.toString(),
@@ -215,6 +234,29 @@ class _WebAppLauncher implements AppLauncher {
       launched: ok,
       imageCopiedToClipboard: copied,
     );
+  }
+
+  bool _triggerMailtoAnchor(String url) {
+    final doc = _jsDocument;
+    if (doc != null) {
+      try {
+        final anchor = doc.createElement('a');
+        anchor.href = url;
+        anchor.target = '_self';
+        anchor.rel = 'noopener';
+        final body = doc.body;
+        if (body != null) {
+          body.appendChild(anchor);
+          anchor.click();
+          body.removeChild(anchor);
+        } else {
+          anchor.click();
+        }
+        return true;
+      } catch (_) {}
+    }
+    _jsWindowOpen(url, '_self');
+    return true;
   }
 
   @override

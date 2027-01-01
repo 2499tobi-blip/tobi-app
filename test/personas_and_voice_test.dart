@@ -76,6 +76,8 @@ void main() {
     expect(find.text('1. إكس أو (X-O)'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await tester.ensureVisible(find.text('الإعدادات'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
     expect(find.text('معدل تحديث الشاشة'), findsOneWidget);
@@ -843,6 +845,8 @@ void main() {
     expect(find.byTooltip('تصغير القائمة'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
+    await tester.ensureVisible(find.text('الإعدادات'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
     expect(find.text('المظهر والوضع'), findsOneWidget);
@@ -1539,6 +1543,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Open Settings tab
+    await tester.ensureVisible(find.text('الإعدادات'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
 

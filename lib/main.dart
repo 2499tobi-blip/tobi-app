@@ -303,11 +303,22 @@ class AccountGate extends StatefulWidget {
 class _AccountGateState extends State<AccountGate> {
   bool _enteredAsGuest = false;
 
+  static String? _extractInitialRoomToken(Uri uri) {
+    for (final key in const ['room', 'share']) {
+      final token = SharedChatInfo.extractToken(uri.queryParameters[key] ?? '');
+      if (token != null) return token;
+    }
+    if (uri.fragment.isNotEmpty) {
+      final token = SharedChatInfo.extractToken(uri.fragment);
+      if (token != null) return token;
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
-    final roomParam = Uri.base.queryParameters['room'] ?? '';
-    if (SharedChatInfo.extractToken(roomParam) != null) {
+    if (_extractInitialRoomToken(Uri.base) != null) {
       _enteredAsGuest = true;
       unawaited(
         LocalApiClient.instance.ensureAccessToken().catchError((_) => ''),
@@ -321,8 +332,11 @@ class _AccountGateState extends State<AccountGate> {
       animation: LocalApiClient.instance,
       builder: (context, _) {
         final user = LocalApiClient.instance.currentUser;
+        final token = LocalApiClient.instance.token;
         final isRegistered = user != null && !user.isAnonymous;
-        final showHome = isRegistered || _enteredAsGuest;
+        final hasSavedSession =
+            user != null && token != null && token.isNotEmpty;
+        final showHome = isRegistered || hasSavedSession || _enteredAsGuest;
 
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 420),
@@ -346,7 +360,9 @@ class _AccountGateState extends State<AccountGate> {
           },
           child: showHome
               ? TobiHomeScreen(
-                  key: ValueKey('home_${user?.uid ?? 'guest'}'),
+                  key: ValueKey(
+                    isRegistered ? 'home_${user.uid}' : 'home_active_session',
+                  ),
                   user: user,
                   onSwitchAccountRequested: () {
                     setState(() => _enteredAsGuest = false);
@@ -475,10 +491,29 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   Timer? _sharedRoomPollTimer;
   bool _sharedRoomAskAi = true;
   String _sharedDisplayName = '';
+  String? _watchedChatId;
+  int _watchedChatTick = -1;
+  Stream<List<StoredChatMessage>>? _watchedChatStream;
+  final Map<String, List<_ChatMessage>> _cachedStoredMessagesByChatId = {};
 
   bool get _isGuest => widget.user == null || widget.user!.isAnonymous;
 
-  LocalChatStore? get _chatStore => _isGuest ? null : LocalChatStore();
+  bool get _canUsePersistentChatStore =>
+      widget.chatService is LocalChatService || !_isGuest;
+
+  LocalChatStore? get _chatStore =>
+      _canUsePersistentChatStore ? LocalChatStore() : null;
+
+  Stream<List<StoredChatMessage>> _streamForChat(String chatId) {
+    if (_watchedChatStream == null ||
+        _watchedChatId != chatId ||
+        _watchedChatTick != _chatsRefreshTick) {
+      _watchedChatId = chatId;
+      _watchedChatTick = _chatsRefreshTick;
+      _watchedChatStream = _chatStore!.watchMessages(chatId);
+    }
+    return _watchedChatStream!;
+  }
 
   Color get _accentColor => _themeConfig.accent;
 
@@ -1089,8 +1124,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 
   Future<void> _checkInitialRoomFromUri() async {
-    final roomParam = Uri.base.queryParameters['room'] ?? '';
-    final token = SharedChatInfo.extractToken(roomParam);
+    final token = _AccountGateState._extractInitialRoomToken(Uri.base);
     if (token == null) return;
     final room = await FeaturesApi.instance.fetchSharedRoom(token);
     if (!mounted || room == null) return;
@@ -1207,6 +1241,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     setState(() {
       _activeSharedRoom = null;
       _selectedChatId = chatId;
+      _messages.clear();
+      _incognitoMode = false;
+      _chatsRefreshTick += 1;
     });
     _switchTab(0, navId: 'chat');
     Navigator.of(context).maybePop();
@@ -2078,7 +2115,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     _scrollToBottom();
     unawaited(_playThinkingCueIfEnabled(activeVoice, sessionId));
     try {
-      final isGuest = _isGuest;
+      final usePersist = !_incognitoMode && _canUsePersistentChatStore;
       if (shouldAiEdit) {
         late final String replyText;
         late final _ChatEditedArtifact artifact;
@@ -2182,12 +2219,12 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
               isUser: false,
               editedArtifact: artifact,
             );
-            if (isGuest) {
+            if (!usePersist || _selectedChatId == null) {
               _messages..add(userMsg)..add(aiMsg);
               speakKey = _messages.length - 1;
             } else {
               final bucket = _localMediaTurnMessages.putIfAbsent(
-                _selectedChatId ?? '_default',
+                _selectedChatId!,
                 () => [],
               );
               bucket..add(userMsg)..add(aiMsg);
@@ -2315,7 +2352,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         return;
       }
 
-      final history = isGuest
+      final history = !usePersist
           ? _messages
               .map((message) => ChatHistoryMessage(
                     role: message.isUser ? 'user' : 'assistant',
@@ -2334,14 +2371,14 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                 : 'يفكر بعمق ويحلل السؤال...')
             : null);
         await for (final evt in service.streamPersonaMessage(
-          chatId: (isGuest || _incognitoMode) ? null : _selectedChatId,
+          chatId: usePersist ? _selectedChatId : null,
           text: promptForAi,
-          persist: !isGuest && !_incognitoMode,
+          persist: usePersist,
           translationLanguage: 'Arabic',
           history: history,
           mode: _deepMode ? 'deep' : 'fast',
         )) {
-          if (evt.chatId != null && !isGuest && mounted) {
+          if (evt.chatId != null && usePersist && mounted) {
             _selectedChatId = evt.chatId;
           }
           if (evt.thinkingNote != null && evt.thinkingNote!.isNotEmpty && mounted) {
@@ -2378,9 +2415,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             );
       } else {
         reply = await service.sendMessage(
-          chatId: isGuest ? null : _selectedChatId,
+          chatId: usePersist ? _selectedChatId : null,
           text: promptForAi,
-          persist: !isGuest,
+          persist: usePersist,
           translationLanguage: 'Arabic',
           history: history,
         );
@@ -2405,11 +2442,11 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           _attachedFileContent = null;
           _attachedFileBytes = null;
           _attachEditMode = false;
-          _selectedChatId = reply.chatId ?? _selectedChatId;
+          _selectedChatId = usePersist ? (reply.chatId ?? _selectedChatId) : null;
           if (reply.action != null) {
             _actionsByReplyText[reply.translation] = reply.action!;
           }
-          if (isGuest) {
+          if (!usePersist) {
             _messages
               ..add(_ChatMessage(
                 text: displayQuestion,
@@ -2425,6 +2462,26 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
               ));
             speakKey = _messages.length - 1;
           } else {
+            final persistedCid = _selectedChatId;
+            if (persistedCid != null) {
+              final existingCached = _cachedStoredMessagesByChatId[persistedCid] ??
+                  const <_ChatMessage>[];
+              _cachedStoredMessagesByChatId[persistedCid] = [
+                ...existingCached,
+                _ChatMessage(
+                  text: displayQuestion,
+                  isUser: true,
+                  attachmentLabel: attachedName != null
+                      ? '$attachedName • ${attachedFormat ?? ""}'.trim()
+                      : null,
+                ),
+                _ChatMessage(
+                  text: reply.translation,
+                  isUser: false,
+                  launchAction: reply.action,
+                ),
+              ];
+            }
             speakKey = reply.translation.hashCode;
           }
           _messageController.clear();
@@ -2563,6 +2620,14 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         section: en ? 'Main' : 'الرئيسية',
         accentColor: _accentColor,
         onTap: () => goTab(0, 'chat'),
+      ),
+      SidebarNavItem(
+        id: 'history',
+        icon: Icons.history_rounded,
+        label: en ? 'Chat History' : 'سجل المحادثات',
+        section: en ? 'Main' : 'الرئيسية',
+        accentColor: const Color(0xFFA78BFA),
+        onTap: () => goAction('history', _openSavedChatsManagerDialog),
       ),
       SidebarNavItem(
         id: 'join_room',
@@ -2794,7 +2859,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     color: surfaceColors.textSecondary,
                   ),
                 ),
-              if (!_isGuest)
+              if (_chatStore != null)
                 IconButton(
                   tooltip: en
                       ? 'Chat History & Search'
@@ -2921,7 +2986,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       Expanded(
                         child: (_messages.isEmpty &&
                                 _activeSharedRoom == null &&
-                                (_isGuest || _selectedChatId == null) &&
+                                _selectedChatId == null &&
                                 !_savingMessage)
                             ? _buildWelcome()
                             : _buildConversation(),
@@ -3213,7 +3278,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       ),
                   ],
                 );
-                final recentsSection = _isGuest
+                final recentsSection = _chatStore == null
                     ? Align(
                         alignment: AlignmentDirectional.topStart,
                         child: Text(
@@ -3243,13 +3308,13 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         menuSection,
                         const Divider(height: 20),
                         Text(
-                          en ? 'Recents' : 'الأخيرة',
+                          en ? 'Chat History' : 'سجل المحادثات',
                           style: Theme.of(context).textTheme.titleSmall?.copyWith(
                                 color: GeminiPalette.textMuted,
                               ),
                         ),
                         const SizedBox(height: 8),
-                        SizedBox(height: 90, child: recentsSection),
+                        SizedBox(height: 140, child: recentsSection),
                         if (!_isGuest) ...[
                           const Divider(height: 20),
                           AccountMenuPanel(
@@ -3278,18 +3343,18 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     header,
                     const SizedBox(height: 14),
                     Expanded(
-                      flex: 3,
+                      flex: 2,
                       child: SingleChildScrollView(child: menuSection),
                     ),
                     const Divider(height: 20),
                     Text(
-                      en ? 'Recents' : 'الأخيرة',
+                      en ? 'Chat History' : 'سجل المحادثات',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             color: GeminiPalette.textMuted,
                           ),
                     ),
                     const SizedBox(height: 8),
-                    Expanded(flex: 1, child: recentsSection),
+                    Expanded(flex: 2, child: recentsSection),
                     if (!_isGuest) ...[
                       const Divider(height: 20),
                       AccountMenuPanel(
@@ -3459,6 +3524,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           _selectedChatId = null;
           _messages.clear();
         }
+        _cachedStoredMessagesByChatId.remove(chat.id);
         _chatsRefreshTick += 1;
       });
       _showMessage(en ? 'Chat deleted.' : 'تم حذف المحادثة.');
@@ -3487,6 +3553,16 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             height: 420,
             child: StatefulBuilder(
               builder: (ctx, setModalState) {
+                if (_chatStore == null) {
+                  return Center(
+                    child: Text(
+                      en
+                          ? 'No saved chats yet.'
+                          : 'لا توجد محادثات محفوظة بعد.',
+                      style: const TextStyle(color: GeminiPalette.textMuted),
+                    ),
+                  );
+                }
                 return _buildSavedChats(
                   onChanged: () => setModalState(() {}),
                   closeOnSelect: true,
@@ -3603,9 +3679,25 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
               future: _chatStore!.loadChats(query: _chatSearchQuery),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Text(en
-                      ? 'Could not load saved chats.'
-                      : 'تعذر تحميل المحادثات المحفوظة.');
+                  final offlineGuestEmpty = !LocalApiClient.instance.isCloudServer &&
+                      (LocalApiClient.instance.token ?? '').isEmpty &&
+                      _isGuest;
+                  return Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: Text(
+                      offlineGuestEmpty
+                          ? (en
+                              ? 'No saved chats yet.'
+                              : 'لا توجد محادثات محفوظة بعد.')
+                          : (en
+                              ? 'Could not load saved chats.'
+                              : 'تعذر تحميل المحادثات المحفوظة.'),
+                      style: const TextStyle(
+                        color: GeminiPalette.textMuted,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  );
                 }
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -3645,36 +3737,68 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: en ? 'Manage chat' : 'إدارة المحادثة',
-                        icon: const Icon(Icons.more_vert_rounded, size: 17),
-                        onSelected: (action) async {
-                          if (action == 'pin') {
-                            await _togglePinChat(chat);
-                          } else if (action == 'rename') {
-                            await _renameChatDialog(chat);
-                          } else if (action == 'delete') {
-                            await _deleteChatConfirmed(chat);
-                          }
-                          onChanged?.call();
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'pin',
-                            child: Text(chat.isPinned
-                                ? (en ? 'Unpin' : 'إلغاء التثبيت')
-                                : (en ? 'Pin to top' : 'تثبيت في الأعلى')),
-                          ),
-                          PopupMenuItem(
-                            value: 'rename',
-                            child: Text(en ? 'Rename' : 'إعادة التسمية'),
-                          ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            child: Text(
-                              en ? 'Delete chat' : 'حذف المحادثة',
-                              style: const TextStyle(color: Color(0xFFF28B82)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: en ? 'Delete chat' : 'حذف المحادثة',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 17,
+                              color: Color(0xFFF28B82),
                             ),
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 30,
+                              minHeight: 30,
+                            ),
+                            onPressed: () async {
+                              await _deleteChatConfirmed(chat);
+                              onChanged?.call();
+                            },
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: en ? 'Manage chat' : 'إدارة المحادثة',
+                            icon: const Icon(Icons.more_vert_rounded, size: 17),
+                            onSelected: (action) async {
+                              if (action == 'continue') {
+                                if (closeOnSelect) Navigator.of(context).pop();
+                                _openChat(chat.id);
+                                return;
+                              } else if (action == 'pin') {
+                                await _togglePinChat(chat);
+                              } else if (action == 'rename') {
+                                await _renameChatDialog(chat);
+                              } else if (action == 'delete') {
+                                await _deleteChatConfirmed(chat);
+                              }
+                              onChanged?.call();
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'continue',
+                                child: Text(en
+                                    ? 'Continue chat'
+                                    : 'مواصلة المحادثة'),
+                              ),
+                              PopupMenuItem(
+                                value: 'pin',
+                                child: Text(chat.isPinned
+                                    ? (en ? 'Unpin' : 'إلغاء التثبيت')
+                                    : (en ? 'Pin to top' : 'تثبيت في الأعلى')),
+                              ),
+                              PopupMenuItem(
+                                value: 'rename',
+                                child: Text(en ? 'Rename' : 'إعادة التسمية'),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(
+                                  en ? 'Delete chat' : 'حذف المحادثة',
+                                  style: const TextStyle(color: Color(0xFFF28B82)),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -3789,23 +3913,44 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           .toList(growable: false);
       return _buildMessageList(sharedMsgs);
     }
-    if (_isGuest) {
-      return _buildMessageList(_messages);
-    }
     final chatId = _selectedChatId;
-    if (chatId == null) return _buildWelcome();
+    if (_chatStore == null || chatId == null) {
+      return (_messages.isEmpty && !_savingMessage)
+          ? _buildWelcome()
+          : _buildMessageList(_messages);
+    }
 
     return StreamBuilder<List<StoredChatMessage>>(
-      stream: _chatStore!.watchMessages(chatId),
+      stream: _streamForChat(chatId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          final fallbackCached = _cachedStoredMessagesByChatId[chatId];
+          if (fallbackCached != null) {
+            return _buildMessageList([
+              ...fallbackCached,
+              ...(_localMediaTurnMessages[chatId] ?? const <_ChatMessage>[]),
+            ]);
+          }
           return Center(
             child: Text(AppPreferencesController.instance.isEnglish
                 ? 'Could not load chat messages.'
                 : 'تعذر تحميل رسائل المحادثة.'),
           );
         }
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          final cached = _cachedStoredMessagesByChatId[chatId];
+          if (cached != null) {
+            return _buildMessageList([
+              ...cached,
+              ...(_localMediaTurnMessages[chatId] ?? const <_ChatMessage>[]),
+            ]);
+          }
+          if (_savingMessage) {
+            return _buildMessageList(
+              _localMediaTurnMessages[chatId] ?? const <_ChatMessage>[],
+            );
+          }
           return const Center(child: CircularProgressIndicator());
         }
         final stored = (snapshot.data ?? const <StoredChatMessage>[])
@@ -3814,6 +3959,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                   isUser: message.isUser,
                 ))
             .toList();
+        _cachedStoredMessagesByChatId[chatId] = stored;
         final extra = _localMediaTurnMessages[chatId] ?? const <_ChatMessage>[];
         final messages = [...stored, ...extra];
         return _buildMessageList(messages);

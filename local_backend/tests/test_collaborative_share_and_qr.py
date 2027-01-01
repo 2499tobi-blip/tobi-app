@@ -191,3 +191,78 @@ def test_collaborative_shared_room_flow_and_qr_png(
         json={"message": "رسالة بعد القفل", "sender_name": "سارة"},
     )
     assert blocked.status_code == 403
+
+
+def test_per_phone_guest_isolation_history_delete_and_direct_registration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from local_backend.app import auth as auth_module
+    from local_backend.app import routes as routes_pkg
+    from local_backend.app.routes import auth as auth_routes
+
+    cfg = replace(
+        settings,
+        database_path=tmp_path / "iso.sqlite3",
+        data_dir=tmp_path / "iso-data",
+        smtp_password=None,
+        resend_api_key=None,
+    )
+    monkeypatch.setattr(database, "settings", cfg)
+    monkeypatch.setattr(main_module, "settings", cfg)
+    monkeypatch.setattr(auth_module.app_config, "settings", cfg)
+    monkeypatch.setattr(auth_routes.app_config, "settings", cfg)
+    monkeypatch.setattr(features.app_config, "settings", cfg)
+    del routes_pkg
+    database.initialize_database()
+
+    app = main_module.create_app(cfg)
+    client = TestClient(app)
+
+    # Without SMTP/Resend, /auth/capabilities disables OTP and direct /auth/register still succeeds
+    caps = client.get("/auth/capabilities")
+    assert caps.status_code == 200
+    assert caps.json()["otp_email_enabled"] is False
+
+    direct_reg = client.post(
+        "/auth/register",
+        json={
+            "email": "meshal.direct@example.com",
+            "password": "StrongPassword123",
+            "display_name": "meshal",
+        },
+    )
+    assert direct_reg.status_code == 201
+    assert direct_reg.json()["user"]["email"] == "meshal.direct@example.com"
+
+    # Two distinct phones using guest mode get completely isolated chat catalogs
+    phone_a = client.post("/auth/guest", json={"device_id": "phone-a-001"}).json()
+    phone_b = client.post("/auth/guest", json={"device_id": "phone-b-002"}).json()
+    assert phone_a["user"]["id"] != phone_b["user"]["id"]
+    h_a = {"Authorization": f"Bearer {phone_a['access_token']}"}
+    h_b = {"Authorization": f"Bearer {phone_b['access_token']}"}
+
+    c_a = client.post("/chats", headers=h_a, json={"title": "محادثة جهاز A"}).json()["chat"]
+    c_b = client.post("/chats", headers=h_b, json={"title": "محادثة جهاز B"}).json()["chat"]
+
+    list_a = client.get("/chats", headers=h_a).json()["chats"]
+    list_b = client.get("/chats", headers=h_b).json()["chats"]
+    assert [c["id"] for c in list_a] == [c_a["id"]]
+    assert [c["id"] for c in list_b] == [c_b["id"]]
+
+    # Phone A shares its chat, Phone B sees Phone A's shared room without mixing catalogs
+    share_a = client.post(
+        f"/chats/{c_a['id']}/share",
+        headers=h_a,
+        json={
+            "title": "محادثة جهاز A",
+            "messages": [{"role": "user", "content": "مرحباً من جهاز A"}],
+        },
+    ).json()["share"]
+    room_view = client.get(f"/shared/{share_a['token']}").json()
+    assert room_view["messages"][0]["content"] == "مرحباً من جهاز A"
+
+    # Phone A deletes its chat from sidebar catalog
+    del_a = client.delete(f"/chats/{c_a['id']}", headers=h_a)
+    assert del_a.status_code == 200
+    assert client.get("/chats", headers=h_a).json()["chats"] == []
+    assert [c["id"] for c in client.get("/chats", headers=h_b).json()["chats"]] == [c_b["id"]]
