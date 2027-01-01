@@ -132,25 +132,35 @@ class _LiveVoiceModeSheetState extends State<LiveVoiceModeSheet>
 
     return Directionality(
       textDirection: en ? TextDirection.ltr : TextDirection.rtl,
-      child: Container(
-        height: MediaQuery.sizeOf(context).height * 0.86,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF060B18),
-              phaseColor.withValues(alpha: 0.14),
-              const Color(0xFF050811),
-            ],
+      child: AnimatedBuilder(
+        animation: _orbCtrl,
+        builder: (context, child) => Container(
+          height: MediaQuery.sizeOf(context).height * 0.86,
+          margin: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                const Color(0xFF060B18),
+                phaseColor.withValues(alpha: 0.14),
+                const Color(0xFF050811),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(30),
           ),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-          border: Border(
-            top: BorderSide(color: phaseColor.withValues(alpha: 0.45)),
+          child: CustomPaint(
+            foregroundPainter: _VoiceSheetFramePainter(
+              progress: _orbCtrl.value,
+              phaseColor: phaseColor,
+              active: _phase != 'idle',
+            ),
+            child: child,
           ),
         ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -301,7 +311,69 @@ class _LiveVoiceModeSheetState extends State<LiveVoiceModeSheet>
             const SizedBox(height: 12),
           ],
         ),
+        ),
       ),
     );
   }
+}
+
+class _VoiceSheetFramePainter extends CustomPainter {
+  const _VoiceSheetFramePainter({
+    required this.progress,
+    required this.phaseColor,
+    required this.active,
+  });
+
+  final double progress;
+  final Color phaseColor;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final rect = Offset.zero & size;
+    final outer = RRect.fromRectAndRadius(
+      rect.deflate(1.5),
+      const Radius.circular(29),
+    );
+    final angle = progress * math.pi * 2;
+    final pulse = 0.5 + 0.5 * math.sin(angle);
+    final colors = [
+      const Color(0xFF007A33),
+      phaseColor,
+      const Color(0xFF34D399),
+      const Color(0xFF38BDF8),
+      const Color(0xFFFDE68A),
+      const Color(0xFFD21034),
+      const Color(0xFF007A33),
+    ];
+
+    final haloPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (active ? 8.5 : 6.0) + pulse * 2.5
+      ..shader = SweepGradient(
+        transform: GradientRotation(angle),
+        colors: colors
+            .map((c) => c.withValues(alpha: (active ? 0.28 : 0.17) + 0.10 * pulse))
+            .toList(growable: false),
+      ).createShader(rect);
+    canvas.drawRRect(outer, haloPaint);
+
+    final edgePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = active ? 2.8 : 2.1
+      ..shader = SweepGradient(
+        transform: GradientRotation(angle),
+        colors: colors
+            .map((c) => c.withValues(alpha: active ? 0.94 : 0.78))
+            .toList(growable: false),
+      ).createShader(rect);
+    canvas.drawRRect(outer, edgePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _VoiceSheetFramePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.phaseColor != phaseColor ||
+      oldDelegate.active != active;
 }

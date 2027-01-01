@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
@@ -163,9 +164,37 @@ class LiveAssistantDialog extends StatefulWidget {
   State<LiveAssistantDialog> createState() => _LiveAssistantDialogState();
 }
 
-class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
+class _LiveChatTurn {
+  const _LiveChatTurn({
+    required this.id,
+    required this.userText,
+    this.replyText = '',
+    this.isStreaming = false,
+  });
+
+  final int id;
+  final String userText;
+  final String replyText;
+  final bool isStreaming;
+
+  _LiveChatTurn copyWith({
+    String? replyText,
+    bool? isStreaming,
+  }) =>
+      _LiveChatTurn(
+        id: id,
+        userText: userText,
+        replyText: replyText ?? this.replyText,
+        isStreaming: isStreaming ?? this.isStreaming,
+      );
+}
+
+class _LiveAssistantDialogState extends State<LiveAssistantDialog>
+    with TickerProviderStateMixin {
   static const _voiceMatchEnrolledKey = 'tobi.live.voice_match_enrolled';
   final _questionController = TextEditingController();
+  late final AnimationController _frameAnimCtrl;
+  final List<_LiveChatTurn> _liveTurns = [];
   bool _busyVision = false;
   bool _busySong = false;
   bool _busyChat = false;
@@ -221,6 +250,10 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   @override
   void initState() {
     super.initState();
+    _frameAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
     _micLevelSub = widget.micRecorder.levelStream.listen((level) {
       if (!mounted) return;
       setState(() => _liveMicLevel = level);
@@ -257,9 +290,11 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     _disposed = true;
     _micSessionId += 1;
     _conversationSessionId += 1;
+    _liveTurns.clear();
     _countdownTicker?.cancel();
     _liveChunkTimer?.cancel();
     _vadCheckTimer?.cancel();
+    _frameAnimCtrl.dispose();
     unawaited(_micLevelSub?.cancel());
     unawaited(_liveTranscriptSub?.cancel());
     if (_listeningVoiceCmd || _recordingSong) {
@@ -533,15 +568,29 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     }
 
     // 4) Live Human-Like Conversational AI RIGHT INSIDE Tobi Live (never kicks back to chat!)
+    // Keeps turns strictly ephemeral inside _liveTurns so nothing enters normal chat history.
     if (widget.onAskLiveChatStream != null || widget.onAskLiveChat != null) {
       if (!mounted) return;
       setState(() {
         _lastLaunchAction = null;
-        _liveUserTurn = txt;
+        _liveUserTurn = '';
         _busyChat = true;
-        _statusText = '';
+        _statusText = null;
         _questionController.clear();
+        _liveTurns.add(
+          _LiveChatTurn(id: convSession, userText: txt, isStreaming: true),
+        );
       });
+      void updateCurrentTurn({String? replyText, bool? isStreaming}) {
+        final idx = _liveTurns.indexWhere((t) => t.id == convSession);
+        if (idx >= 0) {
+          _liveTurns[idx] = _liveTurns[idx].copyWith(
+            replyText: replyText,
+            isStreaming: isStreaming,
+          );
+        }
+      }
+
       var finalReply = '';
       try {
         if (widget.onAskLiveChatStream != null) {
@@ -551,7 +600,9 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
             }
             if (partial.trim().isNotEmpty) {
               finalReply = partial.trim();
-              setState(() => _statusText = finalReply);
+              setState(() {
+                updateCurrentTurn(replyText: finalReply, isStreaming: true);
+              });
             }
           }
         } else {
@@ -565,7 +616,10 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
         if (mounted && convSession == _conversationSessionId) {
           setState(() {
             _busyChat = false;
-            _statusText = 'تعذر الحصول على رد الآن: $e';
+            updateCurrentTurn(
+              replyText: 'تعذر الحصول على رد الآن: $e',
+              isStreaming: false,
+            );
           });
         }
         return;
@@ -577,7 +631,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       }
       setState(() {
         _busyChat = false;
-        _statusText = finalReply;
+        updateCurrentTurn(replyText: finalReply, isStreaming: false);
       });
       await _speakIfEnabled(finalReply, sessionId: convSession);
 
@@ -960,7 +1014,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   @override
   Widget build(BuildContext context) {
     final sharing = widget.live.isScreenSharing;
-    final hasGlow = _wakeEnabled || _listeningVoiceCmd || sharing;
+    final orbState = _orbState;
     final prefs = AppPreferencesController.instance;
     final en = prefs.isEnglish;
     const bgDark = Color(0xFF0A0F1A);
@@ -996,22 +1050,36 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
         expand: false,
         initialChildSize: 0.88,
         maxChildSize: 0.96,
-        builder: (context, scroll) => Container(
-          decoration: BoxDecoration(
-            gradient: const RadialGradient(
-              center: Alignment(0, -0.32),
-              radius: 1.15,
-              colors: [
-                Color(0xFF102033),
-                bgDark,
-                Color(0xFF060911),
-              ],
+        builder: (context, scroll) => AnimatedBuilder(
+          animation: _frameAnimCtrl,
+          builder: (context, sheetChild) => Container(
+            margin: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+            decoration: BoxDecoration(
+              gradient: const RadialGradient(
+                center: Alignment(0, -0.32),
+                radius: 1.15,
+                colors: [
+                  Color(0xFF102033),
+                  bgDark,
+                  Color(0xFF060911),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(30),
             ),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-            border: Border(
-              top: BorderSide(
-                color: hasGlow ? const Color(0xFF34D399) : borderDark,
-                width: hasGlow ? 2.2 : 1.0,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(30),
+              child: CustomPaint(
+                foregroundPainter: _TobiLiveFramePainter(
+                  progress: _frameAnimCtrl.value,
+                  state: orbState,
+                  micLevel: _liveMicLevel,
+                  isActiveGlow: _wakeEnabled ||
+                      _listeningVoiceCmd ||
+                      _isSpeakingReply ||
+                      _busyChat ||
+                      sharing,
+                ),
+                child: sheetChild,
               ),
             ),
           ),
@@ -1381,6 +1449,138 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                           },
                           icon: const Icon(Icons.replay_rounded),
                         ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (_liveTurns.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cardDark,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _isSpeakingReply
+                            ? const Color(0xFF34D399).withValues(alpha: 0.6)
+                            : borderDark,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.visibility_off_outlined,
+                              size: 14,
+                              color: Color(0xFF34D399),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                en
+                                    ? 'Live session only • clears when you close'
+                                    : 'محادثة لايف مؤقتة • تختفي عند الخروج',
+                                style: const TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () => setState(() {
+                                _liveTurns.clear();
+                                _liveUserTurn = '';
+                                _statusText = null;
+                              }),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                child: Text(
+                                  en ? 'Clear' : 'مسح',
+                                  style: const TextStyle(
+                                    color: Color(0xFF38BDF8),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        for (final turn in _liveTurns) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF007A33)
+                                  .withValues(alpha: 0.20),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFF34D399)
+                                    .withValues(alpha: 0.30),
+                              ),
+                            ),
+                            child: SelectableText(
+                              en
+                                  ? 'You: ${turn.userText}'
+                                  : 'أنت: ${turn.userText}',
+                              style: const TextStyle(
+                                color: Color(0xFFD1FAE5),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (turn.isStreaming && turn.replyText.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  const SizedBox.square(
+                                    dimension: 14,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    en
+                                        ? 'Tobi is preparing a spoken answer...'
+                                        : 'توبي يجهّز الرد الصوتي...',
+                                    style: const TextStyle(
+                                      color: Color(0xFFCBD5E1),
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (turn.replyText.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F172A),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: borderDark),
+                              ),
+                              child: SelectableText(
+                                turn.replyText,
+                                style: const TextStyle(
+                                  color: Color(0xFFF1F5F9),
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ),
+                        ],
                       ],
                     ),
                   ),
@@ -1870,6 +2070,125 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       ),
     );
   }
+}
+
+class _TobiLiveFramePainter extends CustomPainter {
+  const _TobiLiveFramePainter({
+    required this.progress,
+    required this.state,
+    required this.micLevel,
+    required this.isActiveGlow,
+  });
+
+  final double progress;
+  final SudanLiveOrbState state;
+  final double micLevel;
+  final bool isActiveGlow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final rect = Offset.zero & size;
+    final frameRect = rect.deflate(1.8);
+    final rrect = RRect.fromRectAndRadius(frameRect, const Radius.circular(29));
+    final speedMultiplier = switch (state) {
+      SudanLiveOrbState.listening => 1.8,
+      SudanLiveOrbState.thinking => 2.2,
+      SudanLiveOrbState.speaking => 1.5,
+      SudanLiveOrbState.idle => 1.0,
+    };
+    final angle = progress * math.pi * 2 * speedMultiplier;
+    final pulse = 0.5 + 0.5 * math.sin(progress * math.pi * 2);
+    final audioBoost = state == SudanLiveOrbState.listening
+        ? micLevel.clamp(0.0, 1.0)
+        : (isActiveGlow ? 0.35 : 0.0);
+
+    final colors = switch (state) {
+      SudanLiveOrbState.thinking => const [
+          Color(0xFF818CF8),
+          Color(0xFFFDE68A),
+          Color(0xFF38BDF8),
+          Color(0xFF34D399),
+          Color(0xFF818CF8),
+        ],
+      SudanLiveOrbState.listening => const [
+          Color(0xFF007A33),
+          Color(0xFF34D399),
+          Color(0xFFFDE68A),
+          Color(0xFF38BDF8),
+          Color(0xFFD21034),
+          Color(0xFF007A33),
+        ],
+      _ => const [
+          Color(0xFF007A33),
+          Color(0xFF34D399),
+          Color(0xFF38BDF8),
+          Color(0xFFFDE68A),
+          Color(0xFFD21034),
+          Color(0xFF007A33),
+        ],
+    };
+
+    // 1. Soft breathing aurora halo around all four sides of Tobi Live
+    final outerGlowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7.0 + pulse * 3.0 + audioBoost * 5.0
+      ..shader = SweepGradient(
+        transform: GradientRotation(angle),
+        colors: colors
+            .map(
+              (c) => c.withValues(
+                alpha: (0.20 + 0.12 * pulse + 0.18 * audioBoost).clamp(0.0, 0.7),
+              ),
+            )
+            .toList(growable: false),
+      ).createShader(rect);
+    canvas.drawRRect(rrect, outerGlowPaint);
+
+    // 2. Razor-sharp glowing animated border line tracing the entire frame
+    final coreBorderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4 + audioBoost * 1.4
+      ..shader = SweepGradient(
+        transform: GradientRotation(angle),
+        colors: colors
+            .map(
+              (c) => c.withValues(
+                alpha: (0.72 + 0.24 * pulse + audioBoost * 0.2).clamp(0.0, 1.0),
+              ),
+            )
+            .toList(growable: false),
+      ).createShader(rect);
+    canvas.drawRRect(rrect, coreBorderPaint);
+
+    // 3. Subtle counter-sweeping inner highlight shimmer
+    final innerRRect = RRect.fromRectAndRadius(
+      rect.deflate(4.4),
+      const Radius.circular(27),
+    );
+    final innerSweepPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..shader = SweepGradient(
+        transform: GradientRotation(-angle * 1.35),
+        colors: [
+          Colors.transparent,
+          Colors.white.withValues(alpha: 0.22 + 0.14 * pulse),
+          const Color(0xFF38BDF8).withValues(alpha: 0.36 + 0.16 * pulse),
+          Colors.transparent,
+          const Color(0xFF34D399).withValues(alpha: 0.34 + 0.16 * pulse),
+          Colors.transparent,
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(innerRRect, innerSweepPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TobiLiveFramePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.state != state ||
+      oldDelegate.micLevel != micLevel ||
+      oldDelegate.isActiveGlow != isActiveGlow;
 }
 
 class _LiveServiceClockCard extends StatelessWidget {

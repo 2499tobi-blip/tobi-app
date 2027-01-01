@@ -805,6 +805,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     await _stopSpeaking();
     if (!mounted) return;
     final en = AppPreferencesController.instance.isEnglish;
+    // Ephemeral in-memory history scoped strictly to this Live modal session;
+    // never mixed into the normal chat screen or persisted to chat history.
+    final liveSessionHistory = <ChatHistoryMessage>[];
     await showLiveVoiceModeSheet(
       context,
       onListenOnce: () async {
@@ -860,42 +863,35 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
       },
       onAskTobi: (userText) async {
         final service = widget.chatService;
-        final isGuest = _isGuest;
-        final history = isGuest
-            ? _messages
-                .map((m) => ChatHistoryMessage(
-                      role: m.isUser ? 'user' : 'assistant',
-                      text: m.text,
-                    ))
-                .toList(growable: false)
-            : const <ChatHistoryMessage>[];
+        final historySnapshot =
+            List<ChatHistoryMessage>.unmodifiable(liveSessionHistory);
         final reply = service is LocalChatService
             ? await service.sendPersonaMessage(
-                chatId: isGuest ? null : _selectedChatId,
+                chatId: null,
                 text: userText,
-                persist: !isGuest,
+                persist: false,
                 translationLanguage: en ? 'English' : 'Arabic',
-                history: history,
+                history: historySnapshot,
                 mode: _deepMode ? 'deep' : 'fast',
               )
             : await service.sendMessage(
-                chatId: isGuest ? null : _selectedChatId,
+                chatId: null,
                 text: userText,
-                persist: !isGuest,
+                persist: false,
                 translationLanguage: en ? 'English' : 'Arabic',
-                history: history,
+                history: historySnapshot,
               );
-        if (mounted) {
-          setState(() {
-            _selectedChatId = reply.chatId ?? _selectedChatId;
-            if (isGuest) {
-              _messages
-                ..add(_ChatMessage(text: userText, isUser: true))
-                ..add(_ChatMessage(text: reply.translation, isUser: false));
-            } else {
-              _chatsRefreshTick += 1;
-            }
-          });
+        final cleanUser = userText.trim();
+        final cleanReply = reply.translation.trim();
+        if (cleanUser.isNotEmpty) {
+          liveSessionHistory.add(
+            ChatHistoryMessage(role: 'user', text: cleanUser),
+          );
+          if (cleanReply.isNotEmpty) {
+            liveSessionHistory.add(
+              ChatHistoryMessage(role: 'assistant', text: cleanReply),
+            );
+          }
         }
         return reply.translation;
       },
@@ -1943,34 +1939,25 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     }
   }
 
-  Stream<String> _askTobiFromLiveStream(String userText) async* {
+  Stream<String> _askTobiFromLiveStream(
+    String userText, {
+    List<ChatHistoryMessage> ephemeralHistory = const [],
+  }) async* {
     final service = widget.chatService;
     final en = AppPreferencesController.instance.isEnglish;
-    final usePersist = !_incognitoMode && _canUsePersistentChatStore;
-    final history = !usePersist
-        ? _messages
-            .map((m) => ChatHistoryMessage(
-                  role: m.isUser ? 'user' : 'assistant',
-                  text: m.text,
-                ))
-            .toList(growable: false)
-        : const <ChatHistoryMessage>[];
 
     late ChatReply finalReply;
     if (service is LocalChatService) {
       final buffer = StringBuffer();
       ChatReply? done;
       await for (final evt in service.streamPersonaMessage(
-        chatId: usePersist ? _selectedChatId : null,
+        chatId: null,
         text: userText,
-        persist: usePersist,
+        persist: false,
         translationLanguage: en ? 'English' : 'Arabic',
-        history: history,
+        history: ephemeralHistory,
         mode: _deepMode ? 'deep' : 'fast',
       )) {
-        if (evt.chatId != null && usePersist && mounted) {
-          _selectedChatId = evt.chatId;
-        }
         if (evt.deltaToken != null && evt.deltaToken!.isNotEmpty) {
           buffer.write(evt.deltaToken);
           yield buffer.toString();
@@ -1983,41 +1970,17 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           ChatReply(
             translation: buffer.toString().trim(),
             emotion: 'helpful',
-            chatId: _selectedChatId,
           );
     } else {
       finalReply = await service.sendMessage(
-        chatId: usePersist ? _selectedChatId : null,
+        chatId: null,
         text: userText,
-        persist: usePersist,
+        persist: false,
         translationLanguage: en ? 'English' : 'Arabic',
-        history: history,
+        history: ephemeralHistory,
       );
     }
 
-    if (mounted) {
-      setState(() {
-        _selectedChatId =
-            usePersist ? (finalReply.chatId ?? _selectedChatId) : null;
-        if (!usePersist) {
-          _messages
-            ..add(_ChatMessage(text: userText, isUser: true))
-            ..add(_ChatMessage(text: finalReply.translation, isUser: false));
-        } else {
-          final persistedCid = _selectedChatId;
-          if (persistedCid != null) {
-            final existingCached = _cachedStoredMessagesByChatId[persistedCid] ??
-                const <_ChatMessage>[];
-            _cachedStoredMessagesByChatId[persistedCid] = [
-              ...existingCached,
-              _ChatMessage(text: userText, isUser: true),
-              _ChatMessage(text: finalReply.translation, isUser: false),
-            ];
-          }
-          _chatsRefreshTick += 1;
-        }
-      });
-    }
     yield finalReply.translation;
   }
 
@@ -2026,6 +1989,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     if (vp is UnlockableVoicePlayer) {
       vp.unlockFromGesture();
     }
+    // Strictly ephemeral in-Live conversation memory: cleared when Tobi Live exits
+    // and never written to the normal chat screen or persisted chat history.
+    final liveSessionHistory = <ChatHistoryMessage>[];
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2073,7 +2039,30 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         onSpeakText: (txt) async {
           await _speakMessage(txt.hashCode, txt);
         },
-        onAskLiveChatStream: _askTobiFromLiveStream,
+        onAskLiveChatStream: (userText) async* {
+          var latestReply = '';
+          final snapshot =
+              List<ChatHistoryMessage>.unmodifiable(liveSessionHistory);
+          await for (final partial in _askTobiFromLiveStream(
+            userText,
+            ephemeralHistory: snapshot,
+          )) {
+            latestReply = partial;
+            yield partial;
+          }
+          final cleanUser = userText.trim();
+          final cleanReply = latestReply.trim();
+          if (cleanUser.isNotEmpty) {
+            liveSessionHistory.add(
+              ChatHistoryMessage(role: 'user', text: cleanUser),
+            );
+            if (cleanReply.isNotEmpty) {
+              liveSessionHistory.add(
+                ChatHistoryMessage(role: 'assistant', text: cleanReply),
+              );
+            }
+          }
+        },
         onExecuteChatCommand: (cmd) async {
           _messageController.text = cmd;
           await _sendMessage();

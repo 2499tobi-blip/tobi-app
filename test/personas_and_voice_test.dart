@@ -670,7 +670,8 @@ void main() {
     const liveTooltip = 'توبي لايف (رؤية الشاشة، تحكم، أغاني، أوامر صوتية)';
     expect(find.byTooltip(liveTooltip), findsOneWidget);
     await tester.tap(find.byTooltip(liveTooltip));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('توبي لايف (Live & Vision)'), findsOneWidget);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
@@ -709,22 +710,23 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('شارك شاشتك مع توبي'), findsOneWidget);
     expect(find.text('تعرّف على الأغنية المشغّلة'), findsOneWidget);
     final downFinder = find.text('التمرير للأسفل');
     await tester.ensureVisible(downFinder);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.tap(downFinder);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 150));
     expect(live.deviceCommands, contains('scroll_down'));
 
     final notifFinder = find.text('شريط الإشعارات');
     await tester.ensureVisible(notifFinder);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.tap(notifFinder);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 150));
     expect(live.deviceCommands, contains('open_notifications'));
   });
 
@@ -750,18 +752,19 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     expect(find.text('التحدث إلى توبي بدون لمس الجهاز'), findsOneWidget);
     await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 150));
     expect(wakeToggledTo, isTrue);
 
     final alarmChip = find.text('منبه صلاة الفجر (5:18 ص)');
     await tester.ensureVisible(alarmChip);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.tap(alarmChip);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 150));
 
     expect(live.alarms, hasLength(1));
     expect(live.alarms.single, (5, 18));
@@ -771,9 +774,9 @@ void main() {
 
     final timerChip = find.text('عد تنازلي 10 دقائق');
     await tester.ensureVisible(timerChip);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.tap(timerChip);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 150));
 
     expect(find.text('الساعة • المؤقت'), findsOneWidget);
     expect(find.text('10:00'), findsOneWidget);
@@ -887,8 +890,19 @@ void main() {
     // Open Tobi Live (note main chat _autoSpeak defaults to false)
     await tester.tap(
         find.byTooltip('توبي لايف (رؤية الشاشة، تحكم، أغاني، أوامر صوتية)'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('توبي لايف (Live & Vision)'), findsOneWidget);
+
+    // Animated frame CustomPaint runs continuously inside Tobi Live without errors
+    await tester.pump(const Duration(milliseconds: 180));
+    expect(
+      find.descendant(
+        of: find.byType(LiveAssistantDialog),
+        matching: find.byType(CustomPaint),
+      ),
+      findsWidgets,
+    );
 
     // Start speaking via Live Mic
     await tester.tap(find.byTooltip('أمر صوتي بالمايك بدون كتابة'));
@@ -900,16 +914,34 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 150));
 
-    // Must remain INSIDE Tobi Live (never popped back to chat!)
+    // Must remain INSIDE Tobi Live with ephemeral session badge, and persist: false
     expect(find.text('توبي لايف (Live & Vision)'), findsOneWidget);
+    expect(find.text('محادثة لايف مؤقتة • تختفي عند الخروج'), findsOneWidget);
     expect(find.textContaining('كيف الجو اليوم في الخرطوم؟'), findsWidgets);
     expect(find.text('رد من توبي'), findsWidgets);
+    expect(chatService.lastPersist, isFalse);
+    expect(chatService.lastChatId, isNull);
     // Reply is spoken aloud automatically even when main autoSpeak is off!
     expect(voicePlayer.playedBytesCalls, greaterThanOrEqualTo(1));
 
     // After 300ms delay in continuous mode, mic automatically starts listening again
     await tester.pump(const Duration(milliseconds: 450));
     expect(mic.isRecording, isTrue);
+
+    // Closing Tobi Live must completely clear Live messages and leave regular chat clean!
+    await tester.tap(find.byTooltip('إغلاق'));
+    await tester.pumpAndSettle();
+    expect(find.text('توبي لايف (Live & Vision)'), findsNothing);
+    expect(find.textContaining('كيف الجو اليوم في الخرطوم؟'), findsNothing);
+    expect(find.text('رد من توبي'), findsNothing);
+
+    // Reopening Tobi Live starts a completely fresh empty Live session
+    await tester.tap(
+        find.byTooltip('توبي لايف (رؤية الشاشة، تحكم، أغاني، أوامر صوتية)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('محادثة لايف مؤقتة • تختفي عند الخروج'), findsNothing);
+    expect(find.text('رد من توبي'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1895,6 +1927,9 @@ class _RecordingPersonaChatService implements PersonaChatService {
   String? lastCharacterId;
   String? lastCharacterName;
   String? lastCharacterPrompt;
+  bool? lastPersist;
+  String? lastChatId;
+  List<ChatHistoryMessage> lastHistory = const [];
 
   @override
   Future<ChatReply> sendMessage({
@@ -1926,6 +1961,9 @@ class _RecordingPersonaChatService implements PersonaChatService {
     lastCharacterId = characterId;
     lastCharacterName = characterName;
     lastCharacterPrompt = characterPrompt;
+    lastPersist = persist;
+    lastChatId = chatId;
+    lastHistory = history;
     return ChatReply(
       translation: 'رد من ${characterName ?? "توبي"}',
       emotion: 'friendly',

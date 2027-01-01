@@ -61,19 +61,13 @@ class _SudanFalconLiveOrbState extends State<SudanFalconLiveOrb>
   }
 
   void _syncAnimation() {
-    // Repeat continuously during active listening/thinking; play a smooth finite
-    // animated wave burst when entering or switching states so widgets stay fluid
-    // while widget tests (pumpAndSettle) never stall on endless idle tickers.
-    if (widget.state == SudanLiveOrbState.listening) {
+    // Repeat continuously inside Tobi Live (allowContinuousIdleLoop == true) or
+    // during active listening; stop cleanly when used as a static home orb so
+    // non-Live home-screen pumpAndSettle() tests never stall.
+    if (widget.state == SudanLiveOrbState.listening ||
+        widget.allowContinuousIdleLoop) {
       if (!_ambientCtrl.isAnimating) _ambientCtrl.repeat();
       if (!_waveCtrl.isAnimating) _waveCtrl.repeat();
-    } else if (widget.allowContinuousIdleLoop) {
-      _ambientCtrl
-        ..stop()
-        ..forward(from: 0.0);
-      _waveCtrl
-        ..stop()
-        ..forward(from: 0.0);
     } else {
       _ambientCtrl.stop();
       _waveCtrl.stop();
