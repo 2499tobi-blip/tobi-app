@@ -1943,7 +1943,89 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     }
   }
 
+  Stream<String> _askTobiFromLiveStream(String userText) async* {
+    final service = widget.chatService;
+    final en = AppPreferencesController.instance.isEnglish;
+    final usePersist = !_incognitoMode && _canUsePersistentChatStore;
+    final history = !usePersist
+        ? _messages
+            .map((m) => ChatHistoryMessage(
+                  role: m.isUser ? 'user' : 'assistant',
+                  text: m.text,
+                ))
+            .toList(growable: false)
+        : const <ChatHistoryMessage>[];
+
+    late ChatReply finalReply;
+    if (service is LocalChatService) {
+      final buffer = StringBuffer();
+      ChatReply? done;
+      await for (final evt in service.streamPersonaMessage(
+        chatId: usePersist ? _selectedChatId : null,
+        text: userText,
+        persist: usePersist,
+        translationLanguage: en ? 'English' : 'Arabic',
+        history: history,
+        mode: _deepMode ? 'deep' : 'fast',
+      )) {
+        if (evt.chatId != null && usePersist && mounted) {
+          _selectedChatId = evt.chatId;
+        }
+        if (evt.deltaToken != null && evt.deltaToken!.isNotEmpty) {
+          buffer.write(evt.deltaToken);
+          yield buffer.toString();
+        }
+        if (evt.reply != null) {
+          done = evt.reply;
+        }
+      }
+      finalReply = done ??
+          ChatReply(
+            translation: buffer.toString().trim(),
+            emotion: 'helpful',
+            chatId: _selectedChatId,
+          );
+    } else {
+      finalReply = await service.sendMessage(
+        chatId: usePersist ? _selectedChatId : null,
+        text: userText,
+        persist: usePersist,
+        translationLanguage: en ? 'English' : 'Arabic',
+        history: history,
+      );
+    }
+
+    if (mounted) {
+      setState(() {
+        _selectedChatId =
+            usePersist ? (finalReply.chatId ?? _selectedChatId) : null;
+        if (!usePersist) {
+          _messages
+            ..add(_ChatMessage(text: userText, isUser: true))
+            ..add(_ChatMessage(text: finalReply.translation, isUser: false));
+        } else {
+          final persistedCid = _selectedChatId;
+          if (persistedCid != null) {
+            final existingCached = _cachedStoredMessagesByChatId[persistedCid] ??
+                const <_ChatMessage>[];
+            _cachedStoredMessagesByChatId[persistedCid] = [
+              ...existingCached,
+              _ChatMessage(text: userText, isUser: true),
+              _ChatMessage(text: finalReply.translation, isUser: false),
+            ];
+          }
+          _chatsRefreshTick += 1;
+        }
+      });
+    }
+    yield finalReply.translation;
+  }
+
   void _openLiveAssistant() {
+    final vp = _voicePlayer;
+    if (vp is UnlockableVoicePlayer) {
+      vp.unlockFromGesture();
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1954,6 +2036,13 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         appLauncher: _appLauncher,
         initialWakeEnabled: _themeConfig.wakeWordEnabled,
         onToggleWakeWord: _setWakeWordEnabled,
+        onUnlockAudio: () {
+          final player = _voicePlayer;
+          if (player is UnlockableVoicePlayer) {
+            player.unlockFromGesture();
+          }
+        },
+        onStopSpeaking: _stopSpeaking,
         onTranscribeAudio: (bytes, filename) =>
             _transcriptionService.transcribe(
           audioBytes: bytes,
@@ -1982,10 +2071,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           );
         },
         onSpeakText: (txt) async {
-          if (_autoSpeak) {
-            await _speakMessage(txt.hashCode, txt);
-          }
+          await _speakMessage(txt.hashCode, txt);
         },
+        onAskLiveChatStream: _askTobiFromLiveStream,
         onExecuteChatCommand: (cmd) async {
           _messageController.text = cmd;
           await _sendMessage();

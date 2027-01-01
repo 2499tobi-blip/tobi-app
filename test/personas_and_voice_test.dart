@@ -860,6 +860,60 @@ void main() {
   });
 
   testWidgets(
+      'TobiHomeScreen Tobi Live stays open on Q&A, speaks reply aloud, and auto-reopens mic for continuous talk',
+      (WidgetTester tester) async {
+    final chatService = _RecordingPersonaChatService();
+    final voiceService = _RecordingVoiceService();
+    final voicePlayer = _RecordingVoicePlayer();
+    final mic = _FakeSnapshotMicRecorder();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TobiHomeScreen(
+          showCharacter: false,
+          chatService: chatService,
+          voiceService: voiceService,
+          voicePlayer: voicePlayer,
+          appLauncher: _RecordingAppLauncher(),
+          liveCapabilities: _FakeLiveCapabilities(),
+          micRecorder: mic,
+          transcriptionService:
+              _FakeTranscriptionService('كيف الجو اليوم في الخرطوم؟'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open Tobi Live (note main chat _autoSpeak defaults to false)
+    await tester.tap(
+        find.byTooltip('توبي لايف (رؤية الشاشة، تحكم، أغاني، أوامر صوتية)'));
+    await tester.pumpAndSettle();
+    expect(find.text('توبي لايف (Live & Vision)'), findsOneWidget);
+
+    // Start speaking via Live Mic
+    await tester.tap(find.byTooltip('أمر صوتي بالمايك بدون كتابة'));
+    await tester.pump();
+    expect(mic.isRecording, isTrue);
+
+    // Finish turn -> Tobi stays inside Live, answers, speaks aloud, then auto-reopens mic
+    await tester.tap(find.byTooltip('إيقاف وتنفيذ الأمر الصوتي'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // Must remain INSIDE Tobi Live (never popped back to chat!)
+    expect(find.text('توبي لايف (Live & Vision)'), findsOneWidget);
+    expect(find.textContaining('كيف الجو اليوم في الخرطوم؟'), findsWidgets);
+    expect(find.text('رد من توبي'), findsWidgets);
+    // Reply is spoken aloud automatically even when main autoSpeak is off!
+    expect(voicePlayer.playedBytesCalls, greaterThanOrEqualTo(1));
+
+    // After 300ms delay in continuous mode, mic automatically starts listening again
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(mic.isRecording, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'server settings tile is hidden from user while LocalApiClient keeps cloud config',
       (WidgetTester tester) async {
     final api = LocalApiClient.instance;

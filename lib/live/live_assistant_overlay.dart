@@ -133,6 +133,10 @@ class LiveAssistantDialog extends StatefulWidget {
     this.onToggleWakeWord,
     this.onTranscribeAudio,
     this.onTranscribeAudioWithMode,
+    this.onAskLiveChatStream,
+    this.onAskLiveChat,
+    this.onStopSpeaking,
+    this.onUnlockAudio,
   });
 
   final LiveCapabilities live;
@@ -150,6 +154,10 @@ class LiveAssistantDialog extends StatefulWidget {
     required String language,
     required String mode,
   })? onTranscribeAudioWithMode;
+  final Stream<String> Function(String userText)? onAskLiveChatStream;
+  final Future<String?> Function(String userText)? onAskLiveChat;
+  final Future<void> Function()? onStopSpeaking;
+  final VoidCallback? onUnlockAudio;
 
   @override
   State<LiveAssistantDialog> createState() => _LiveAssistantDialogState();
@@ -160,9 +168,14 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   final _questionController = TextEditingController();
   bool _busyVision = false;
   bool _busySong = false;
+  bool _busyChat = false;
+  bool _isSpeakingReply = false;
+  bool _voiceReplyMuted = false;
+  bool _continuousVoiceChat = true;
   bool _recordingSong = false;
   bool _listeningVoiceCmd = false;
   bool _transcribingVoiceCmd = false;
+  bool _disposed = false;
   late bool _wakeEnabled =
       widget.initialWakeEnabled || widget.live.isWakeListening;
   bool _voiceMatchEnrolled = false;
@@ -172,6 +185,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
 
   Uint8List? _lastFrameBytes;
   String? _statusText;
+  String _liveUserTurn = '';
   String _liveCaption = '';
   String _liveLangMode = 'ar'; // 'ar' | 'auto' | 'en'
   Map<String, dynamic>? _songResult;
@@ -190,6 +204,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   DateTime _lastSpeechAt = DateTime.now();
   int _lastSnapshotBytes = 0;
   int _micSessionId = 0;
+  int _conversationSessionId = 0;
   bool _stoppingVoiceCmd = false;
 
   // Live visual Clock Action Cards (Alarm & Countdown Timer matching Gemini Live)
@@ -239,11 +254,18 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _micSessionId += 1;
+    _conversationSessionId += 1;
     _countdownTicker?.cancel();
     _liveChunkTimer?.cancel();
     _vadCheckTimer?.cancel();
     unawaited(_micLevelSub?.cancel());
     unawaited(_liveTranscriptSub?.cancel());
+    if (_listeningVoiceCmd || _recordingSong) {
+      unawaited(widget.micRecorder.cancelRecording());
+    }
+    unawaited(widget.onStopSpeaking?.call() ?? Future<void>.value());
     _questionController.dispose();
     super.dispose();
   }
@@ -413,9 +435,30 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     });
   }
 
-  Future<void> _executeCommandInLive(String rawCommand) async {
+  Future<void> _speakIfEnabled(String text, {int? sessionId}) async {
+    final clean = text.trim();
+    if (clean.isEmpty || _voiceReplyMuted || _disposed || !mounted) return;
+    setState(() => _isSpeakingReply = true);
+    try {
+      await widget.onSpeakText(clean);
+    } finally {
+      if (mounted &&
+          !_disposed &&
+          (sessionId == null || sessionId == _conversationSessionId)) {
+        setState(() => _isSpeakingReply = false);
+      }
+    }
+  }
+
+  Future<void> _executeCommandInLive(
+    String rawCommand, {
+    bool fromVoice = false,
+  }) async {
     final txt = rawCommand.trim();
     if (txt.isEmpty) return;
+
+    _conversationSessionId += 1;
+    final convSession = _conversationSessionId;
 
     // 1) Local Clock Actions (Alarms / Timers)
     final clockAction = _parseLocalClockAction(txt);
@@ -425,15 +468,16 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
           seconds: clockAction.totalSeconds,
           label: clockAction.label,
         );
-        if (!mounted) return;
+        if (!mounted || convSession != _conversationSessionId) return;
         setState(() {
           _lastLaunchAction = null;
+          _liveUserTurn = '';
           _activeTimer = clockAction;
           _timerRemainingSeconds = clockAction.totalSeconds;
           _statusText = res.success ? clockAction.summaryText : res.message;
         });
         _startTimerTicking();
-        unawaited(widget.onSpeakText(clockAction.summaryText));
+        await _speakIfEnabled(clockAction.summaryText, sessionId: convSession);
         return;
       } else {
         final res = await widget.live.setAlarm(
@@ -441,14 +485,15 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
           minute: clockAction.minute,
           label: clockAction.label,
         );
-        if (!mounted) return;
+        if (!mounted || convSession != _conversationSessionId) return;
         setState(() {
           _lastLaunchAction = null;
+          _liveUserTurn = '';
           _activeAlarm = clockAction;
           _alarmEnabled = true;
           _statusText = res.success ? clockAction.summaryText : res.message;
         });
-        unawaited(widget.onSpeakText(clockAction.summaryText));
+        await _speakIfEnabled(clockAction.summaryText, sessionId: convSession);
         return;
       }
     }
@@ -458,12 +503,13 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     if (devAction != null) {
       final cmd = devAction.command ?? devAction.target;
       final res = await widget.live.executeDeviceControl(cmd);
-      if (!mounted) return;
+      if (!mounted || convSession != _conversationSessionId) return;
       setState(() {
         _lastLaunchAction = null;
+        _liveUserTurn = '';
         _statusText = res.message;
       });
-      unawaited(widget.onSpeakText(res.message));
+      await _speakIfEnabled(res.message, sessionId: convSession);
       return;
     }
 
@@ -471,21 +517,93 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     final launchAction = LiveCommandParser.parseWhatsAppChatAction(txt) ??
         LiveCommandParser.parseOpenAppAction(txt);
     if (launchAction != null) {
-      if (!mounted) return;
+      if (!mounted || convSession != _conversationSessionId) return;
       setState(() {
         _lastLaunchAction = launchAction;
+        _liveUserTurn = txt;
         _statusText = launchAction.id == 'whatsapp_chat'
             ? 'جاري فتح محادثة «${launchAction.contactName ?? launchAction.target}» في واتساب...'
             : 'جاري فتح ${launchAction.label} الآن...';
       });
       final outcome = await widget.appLauncher.launch(launchAction);
-      if (!mounted) return;
+      if (!mounted || convSession != _conversationSessionId) return;
       setState(() => _statusText = outcome.message);
-      unawaited(widget.onSpeakText(outcome.message));
+      await _speakIfEnabled(outcome.message, sessionId: convSession);
       return;
     }
 
-    // 4) General conversation -> send to Tobi Chat AI
+    // 4) Live Human-Like Conversational AI RIGHT INSIDE Tobi Live (never kicks back to chat!)
+    if (widget.onAskLiveChatStream != null || widget.onAskLiveChat != null) {
+      if (!mounted) return;
+      setState(() {
+        _lastLaunchAction = null;
+        _liveUserTurn = txt;
+        _busyChat = true;
+        _statusText = '';
+        _questionController.clear();
+      });
+      var finalReply = '';
+      try {
+        if (widget.onAskLiveChatStream != null) {
+          await for (final partial in widget.onAskLiveChatStream!(txt)) {
+            if (!mounted || _disposed || convSession != _conversationSessionId) {
+              return;
+            }
+            if (partial.trim().isNotEmpty) {
+              finalReply = partial.trim();
+              setState(() => _statusText = finalReply);
+            }
+          }
+        } else {
+          final res = await widget.onAskLiveChat!(txt);
+          if (!mounted || _disposed || convSession != _conversationSessionId) {
+            return;
+          }
+          finalReply = (res ?? '').trim();
+        }
+      } catch (e) {
+        if (mounted && convSession == _conversationSessionId) {
+          setState(() {
+            _busyChat = false;
+            _statusText = 'تعذر الحصول على رد الآن: $e';
+          });
+        }
+        return;
+      }
+
+      if (!mounted || _disposed || convSession != _conversationSessionId) return;
+      if (finalReply.isEmpty) {
+        finalReply = 'أنا معك، هل يمكنك توضيح سؤالك أكثر؟';
+      }
+      setState(() {
+        _busyChat = false;
+        _statusText = finalReply;
+      });
+      await _speakIfEnabled(finalReply, sessionId: convSession);
+
+      // True hands-free conversational loop: once Tobi finishes speaking,
+      // automatically reopen the mic if the turn began via voice!
+      if (fromVoice &&
+          _continuousVoiceChat &&
+          !_voiceReplyMuted &&
+          !_disposed &&
+          mounted &&
+          convSession == _conversationSessionId &&
+          !_listeningVoiceCmd &&
+          !_transcribingVoiceCmd) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (!mounted ||
+            _disposed ||
+            convSession != _conversationSessionId ||
+            _listeningVoiceCmd) {
+          return;
+        }
+        await _startVoiceListening();
+      }
+      return;
+    }
+
+    // Legacy fallback when no in-Live chat callback is supplied
     if (!mounted) return;
     Navigator.of(context).pop();
     await widget.onExecuteChatCommand(txt);
@@ -535,59 +653,81 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
 
   Future<void> _toggleVoiceCommandMic() async {
     if (_transcribingVoiceCmd || _stoppingVoiceCmd) return;
-    if (!_listeningVoiceCmd) {
-      _micSessionId += 1;
-      final sessionId = _micSessionId;
-      _liveChunkInFlight = false;
-      _heardSpeechSinceSnapshot = false;
-      _heardAnySpeechInTurn = false;
-      _lastSnapshotBytes = 0;
-      _liveCaption = '';
-      _micStartedAt = DateTime.now();
-      _lastSpeechAt = _micStartedAt;
-      try {
-        await widget.micRecorder.startRecording(languageHint: _liveLangMode);
-        if (!mounted) return;
-        _liveChunkTimer?.cancel();
-        _vadCheckTimer?.cancel();
+    // Barge-in: if Tobi is currently speaking/thinking and the user taps Orb/Mic,
+    // immediately interrupt TTS and start listening to the user!
+    if (_busyChat || _isSpeakingReply) {
+      _conversationSessionId += 1;
+      unawaited(widget.onStopSpeaking?.call() ?? Future<void>.value());
+      if (mounted) {
         setState(() {
-          _listeningVoiceCmd = true;
-          _lastLaunchAction = null;
-          _statusText = null;
+          _busyChat = false;
+          _isSpeakingReply = false;
         });
-        _liveChunkTimer = Timer.periodic(
-          const Duration(milliseconds: 1350),
-          (_) => unawaited(_pollLiveMicSnapshot(sessionId)),
-        );
-        // Auto-stop shortly after user finishes speaking (VAD) so live commands
-        // execute hands-free like Gemini Live!
-        _vadCheckTimer = Timer.periodic(const Duration(milliseconds: 350), (t) {
-          if (!mounted || !_listeningVoiceCmd || sessionId != _micSessionId) {
-            t.cancel();
-            return;
-          }
-          final now = DateTime.now();
-          if (_heardAnySpeechInTurn &&
-              now.difference(_lastSpeechAt) >=
-                  const Duration(milliseconds: 1750)) {
-            t.cancel();
-            unawaited(_stopAndExecuteVoiceCommandMic());
-            return;
-          }
-          if (now.difference(_micStartedAt) >= const Duration(seconds: 15)) {
-            t.cancel();
-            unawaited(_stopAndExecuteVoiceCommandMic());
-          }
-        });
-      } catch (e) {
-        if (mounted) {
-          setState(() => _statusText = 'تعذر تشغيل الميكروفون: $e');
-        }
       }
+    }
+    if (!_listeningVoiceCmd) {
+      widget.onUnlockAudio?.call();
+      await _startVoiceListening();
       return;
     }
 
     await _stopAndExecuteVoiceCommandMic();
+  }
+
+  Future<void> _startVoiceListening() async {
+    if (_listeningVoiceCmd || _transcribingVoiceCmd || _disposed || !mounted) {
+      return;
+    }
+    _micSessionId += 1;
+    final sessionId = _micSessionId;
+    _liveChunkInFlight = false;
+    _heardSpeechSinceSnapshot = false;
+    _heardAnySpeechInTurn = false;
+    _lastSnapshotBytes = 0;
+    _liveCaption = '';
+    _micStartedAt = DateTime.now();
+    _lastSpeechAt = _micStartedAt;
+    try {
+      await widget.micRecorder.startRecording(languageHint: _liveLangMode);
+      if (!mounted || _disposed) return;
+      _liveChunkTimer?.cancel();
+      _vadCheckTimer?.cancel();
+      setState(() {
+        _listeningVoiceCmd = true;
+        _lastLaunchAction = null;
+      });
+      _liveChunkTimer = Timer.periodic(
+        const Duration(milliseconds: 1350),
+        (_) => unawaited(_pollLiveMicSnapshot(sessionId)),
+      );
+      // Auto-stop shortly after user finishes speaking (VAD) so live commands
+      // flow naturally like Gemini Live!
+      _vadCheckTimer = Timer.periodic(const Duration(milliseconds: 350), (t) {
+        if (!mounted ||
+            _disposed ||
+            !_listeningVoiceCmd ||
+            sessionId != _micSessionId) {
+          t.cancel();
+          return;
+        }
+        final now = DateTime.now();
+        if (_heardAnySpeechInTurn &&
+            now.difference(_lastSpeechAt) >=
+                const Duration(milliseconds: 1650)) {
+          t.cancel();
+          unawaited(_stopAndExecuteVoiceCommandMic());
+          return;
+        }
+        if (now.difference(_micStartedAt) >= const Duration(seconds: 15)) {
+          t.cancel();
+          unawaited(_stopAndExecuteVoiceCommandMic());
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusText = 'تعذر تشغيل الميكروفون: $e');
+      }
+    }
   }
 
   Future<void> _stopAndExecuteVoiceCommandMic() async {
@@ -632,7 +772,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       }
       _applyLivePartial(clean);
       setState(() => _transcribingVoiceCmd = false);
-      await _executeCommandInLive(clean);
+      await _executeCommandInLive(clean, fromVoice: true);
     } catch (e) {
       if (mounted) {
         setState(() => _statusText = 'تعذر معالجة الأمر الصوتي: $e');
@@ -808,10 +948,10 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
 
   SudanLiveOrbState get _orbState {
     if (_listeningVoiceCmd || _recordingSong) return SudanLiveOrbState.listening;
-    if (_transcribingVoiceCmd || _busyVision || _busySong) {
+    if (_transcribingVoiceCmd || _busyVision || _busySong || _busyChat) {
       return SudanLiveOrbState.thinking;
     }
-    if (widget.live.isScreenSharing || _wakeEnabled) {
+    if (_isSpeakingReply || widget.live.isScreenSharing || _wakeEnabled) {
       return SudanLiveOrbState.speaking;
     }
     return SudanLiveOrbState.idle;
@@ -944,6 +1084,36 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: _voiceReplyMuted
+                          ? (en ? 'Unmute Tobi voice' : 'تشغيل صوت توبي')
+                          : (en ? 'Mute Tobi voice' : 'كتم صوت توبي'),
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        final nextMuted = !_voiceReplyMuted;
+                        if (nextMuted) {
+                          _conversationSessionId += 1;
+                          unawaited(widget.onStopSpeaking?.call() ??
+                              Future<void>.value());
+                        }
+                        setState(() {
+                          _voiceReplyMuted = nextMuted;
+                          if (nextMuted) _isSpeakingReply = false;
+                        });
+                      },
+                      icon: Icon(
+                        _voiceReplyMuted
+                            ? Icons.volume_off_rounded
+                            : Icons.volume_up_rounded,
+                        color: _voiceReplyMuted
+                            ? const Color(0xFFFCA5A5)
+                            : const Color(0xFF34D399),
+                        size: 20,
+                      ),
+                    ),
                     IconButton(
                       tooltip: en ? 'More options' : 'خيارات إضافية',
                       visualDensity: VisualDensity.compact,
@@ -1104,13 +1274,17 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                         ? (en
                             ? 'Listening live... speak naturally'
                             : 'أستمع إليك الآن... تحدّث مباشرة')
-                        : _transcribingVoiceCmd
+                        : _transcribingVoiceCmd || _busyChat
                             ? (en
-                                ? 'Understanding & executing...'
-                                : 'جارٍ فهم وتنفيذ أمرك...')
-                            : (en
-                                ? 'Tap the Falcon or mic to talk'
-                                : 'اضغط على الصقر أو المايك وتحدّث — مثلاً: افتح الواتساب أو أرسل رسالة إلى حسن'),
+                                ? 'Thinking & preparing answer...'
+                                : 'أفكّر وأجهّز الرد لك الآن...')
+                            : _isSpeakingReply
+                                ? (en
+                                    ? 'Speaking... tap Falcon to interrupt'
+                                    : 'يتحدث توبي معك الآن... اضغط الصقر للمقاطعة والتحدث')
+                                : (en
+                                    ? 'Tap the Falcon or mic to talk'
+                                    : 'اضغط على الصقر أو المايك وتحدّث — أنا معك أستمع وأرد صوتياً مباشرة'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: _listeningVoiceCmd
@@ -1212,26 +1386,67 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                   ),
                 ],
 
-                if (_statusText != null) ...[
+                if ((_statusText != null && _statusText!.isNotEmpty) ||
+                    _liveUserTurn.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: cardDark,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: borderDark),
+                      border: Border.all(
+                        color: _isSpeakingReply
+                            ? const Color(0xFF34D399).withValues(alpha: 0.55)
+                            : borderDark,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SelectableText(
-                          _statusText!,
-                          style: const TextStyle(
-                            color: Color(0xFFF1F5F9),
-                            fontWeight: FontWeight.w500,
-                            height: 1.45,
+                        if (_liveUserTurn.isNotEmpty) ...[
+                          Text(
+                            en
+                                ? 'You: $_liveUserTurn'
+                                : 'أنت: $_liveUserTurn',
+                            style: const TextStyle(
+                              color: Color(0xFF94A3B8),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                          if (_statusText != null && _statusText!.isNotEmpty)
+                            const SizedBox(height: 6),
+                        ],
+                        if (_busyChat &&
+                            (_statusText == null || _statusText!.isEmpty))
+                          Row(
+                            children: [
+                              const SizedBox.square(
+                                dimension: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                en
+                                    ? 'Tobi is preparing a spoken answer...'
+                                    : 'توبي يجهّز الرد الصوتي...',
+                                style: const TextStyle(
+                                  color: Color(0xFFCBD5E1),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          )
+                        else if (_statusText != null && _statusText!.isNotEmpty)
+                          SelectableText(
+                            _statusText!,
+                            style: const TextStyle(
+                              color: Color(0xFFF1F5F9),
+                              fontWeight: FontWeight.w500,
+                              height: 1.5,
+                            ),
+                          ),
                         if (_lastLaunchAction != null) ...[
                           const SizedBox(height: 10),
                           FilledButton.tonalIcon(
@@ -1315,8 +1530,10 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                           const SizedBox(width: 6),
                           IconButton(
                             tooltip: en ? 'Run command' : 'تنفيذ الأمر',
-                            onPressed: () =>
-                                _executeCommandInLive(_questionController.text),
+                            onPressed: () {
+                              widget.onUnlockAudio?.call();
+                              _executeCommandInLive(_questionController.text);
+                            },
                             icon: Icon(Icons.arrow_upward_rounded,
                                 color: cyan, size: 21),
                           ),
@@ -1362,6 +1579,40 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
                           buildLangChip('ar', en ? 'All Arabic' : 'كل اللهجات'),
                           buildLangChip('auto', en ? 'Auto' : 'تلقائي'),
                           buildLangChip('en', 'EN'),
+                          FilterChip(
+                            label: Text(
+                              en ? 'Continuous chat' : 'محادثة مستمرة',
+                              style:
+                                  const TextStyle(fontSize: 11, height: 1.2),
+                            ),
+                            selected: _continuousVoiceChat,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 1),
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 3),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            selectedColor:
+                                const Color(0xFF007A33).withValues(alpha: 0.35),
+                            backgroundColor: cardDark,
+                            checkmarkColor: const Color(0xFF34D399),
+                            side: BorderSide(
+                              color: _continuousVoiceChat
+                                  ? const Color(0xFF34D399)
+                                  : borderDark,
+                            ),
+                            labelStyle: TextStyle(
+                              color: _continuousVoiceChat
+                                  ? Colors.white
+                                  : const Color(0xFF94A3B8),
+                              fontWeight: _continuousVoiceChat
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                            onSelected: (v) =>
+                                setState(() => _continuousVoiceChat = v),
+                          ),
                         ],
                       ),
                     ],

@@ -19,4 +19,10 @@ abstract interface class VoicePlayer {
   void dispose();
 }
 
+/// Optional capability allowing browsers (mobile Safari/Chrome) to unlock an
+/// audio element synchronously inside a tap gesture so async TTS replies play aloud.
+abstract interface class UnlockableVoicePlayer implements VoicePlayer {
+  void unlockFromGesture();
+}
+
 VoicePlayer createPlatformVoicePlayer() => createVoicePlayerImpl();

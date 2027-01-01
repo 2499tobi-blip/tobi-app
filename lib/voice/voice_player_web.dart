@@ -9,7 +9,8 @@ VoicePlayer createVoicePlayerImpl() => _WebVoicePlayer();
 
 @JS('Audio')
 extension type _JsAudio._(JSObject _) implements JSObject {
-  external factory _JsAudio([String? src]);
+  external factory _JsAudio();
+  external set src(String value);
   external set playbackRate(double value);
   external JSPromise<JSAny?> play();
   external void pause();
@@ -43,9 +44,26 @@ extension type _JsSpeechVoice._(JSObject _) implements JSObject {
   external String get lang;
 }
 
-class _WebVoicePlayer implements VoicePlayer {
+class _WebVoicePlayer implements UnlockableVoicePlayer {
+  static const _silentWavDataUri =
+      'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
   _JsAudio? _activeAudio;
+  bool _unlocked = false;
   Completer<void>? _activeCompleter;
+
+  @override
+  void unlockFromGesture() {
+    if (_unlocked) return;
+    try {
+      final audio = _activeAudio ??= _JsAudio();
+      audio.src = _silentWavDataUri;
+      unawaited(
+        audio.play().toDart.then((_) {
+          _unlocked = true;
+        }).catchError((_) {}),
+      );
+    } catch (_) {}
+  }
 
   @override
   Future<void> playWavBytes(
@@ -60,7 +78,9 @@ class _WebVoicePlayer implements VoicePlayer {
         audioBytes[3] == 0x46;
     final mimeType = isWav ? 'audio/wav' : 'audio/mpeg';
     final dataUri = Uri.dataFromBytes(audioBytes, mimeType: mimeType).toString();
-    final audio = _JsAudio(dataUri)..playbackRate = playbackRate;
+    final audio = (_activeAudio ??= _JsAudio())
+      ..src = dataUri
+      ..playbackRate = playbackRate;
     final completer = Completer<void>();
     _activeAudio = audio;
     _activeCompleter = completer;
@@ -178,7 +198,6 @@ class _WebVoicePlayer implements VoicePlayer {
   @override
   Future<void> stop() async {
     final audio = _activeAudio;
-    _activeAudio = null;
     if (audio != null) {
       audio.onended = null;
       audio.onerror = null;
