@@ -287,6 +287,7 @@ async def _stream_chat_events(
             request.translationLanguage,
             context,
             persona_instructions=combined_persona,
+            mode=request.mode,
         ):
             chunks.append(token)
             yield _sse_event("delta", {"token": token})

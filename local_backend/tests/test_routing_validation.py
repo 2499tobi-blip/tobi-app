@@ -1022,8 +1022,9 @@ def test_otp_reset_sessions_streaming_chat_crud_and_pdf_export(
         search_context="",
         *,
         persona_instructions=None,
+        mode="fast",
     ):
-        del history, translation_language, search_context, persona_instructions
+        del history, translation_language, search_context, persona_instructions, mode
         for chunk in ["أهلاً ", f"بك في {message}"]:
             yield chunk
 

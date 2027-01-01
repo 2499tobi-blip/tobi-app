@@ -35,15 +35,6 @@ extension type _JsAnchorElement._(JSObject _) implements JSObject {
   external void click();
 }
 
-@JS('File')
-extension type _JsFile._(JSObject _) implements JSObject {
-  external factory _JsFile(
-    JSArray<JSUint8Array> parts,
-    String name,
-    JSObject? options,
-  );
-}
-
 @JS('Blob')
 extension type _JsBlob._(JSObject _) implements JSObject {
   external factory _JsBlob(
@@ -58,8 +49,6 @@ extension type _JsClipboardItem._(JSObject _) implements JSObject {
 }
 
 extension type _JsNavigator._(JSObject _) implements JSObject {
-  external bool canShare(JSObject data);
-  external JSPromise<JSAny?> share(JSObject data);
   external _JsClipboard? get clipboard;
 }
 
@@ -148,40 +137,9 @@ class _WebAppLauncher implements AppLauncher {
       return false;
     }
     if (scheme == 'mailto') {
-      return _triggerMailtoAnchor(parsed.toString());
+      return _triggerLinkAnchor(parsed.toString(), newTab: false);
     }
-    final handle = _jsWindowOpen(
-      parsed.toString(),
-      '_blank',
-      'noopener,noreferrer',
-    );
-    return handle != null;
-  }
-
-  JSObject? _buildSharePayloadIfSupported({
-    required Uint8List imageBytes,
-    required String title,
-    required String text,
-  }) {
-    final nav = _jsNavigator;
-    if (nav == null) return null;
-    try {
-      final options = JSObject();
-      options.setProperty('type'.toJS, 'image/png'.toJS);
-      final file = _JsFile(
-        <JSUint8Array>[imageBytes.toJS].toJS,
-        'tobi_official_letter.png',
-        options,
-      );
-      final payload = JSObject();
-      payload.setProperty('files'.toJS, <JSObject>[file].toJS);
-      payload.setProperty('title'.toJS, title.toJS);
-      payload.setProperty('text'.toJS, text.toJS);
-      if (!nav.canShare(payload)) return null;
-      return payload;
-    } catch (_) {
-      return null;
-    }
+    return _triggerLinkAnchor(parsed.toString(), newTab: true);
   }
 
   bool _triggerClipboardImageCopy(Uint8List imageBytes) {
@@ -202,48 +160,14 @@ class _WebAppLauncher implements AppLauncher {
     }
   }
 
-  @override
-  Future<ShareChannelOutcome> shareToWhatsApp({
-    required String phone,
-    required String text,
-    Uint8List? imageBytes,
-    String? fallbackUrl,
-  }) async {
-    if (imageBytes != null && imageBytes.isNotEmpty) {
-      final sharePayload = _buildSharePayloadIfSupported(
-        imageBytes: imageBytes,
-        title: 'تطبيق توبي الرسمي • TOBI AI',
-        text: text,
-      );
-      if (sharePayload != null) {
-        try {
-          await _jsNavigator!.share(sharePayload).toDart;
-          return const ShareChannelOutcome(launched: true, imageAttached: true);
-        } catch (_) {}
-      }
-    }
-    final copied = imageBytes != null &&
-        imageBytes.isNotEmpty &&
-        _triggerClipboardImageCopy(imageBytes);
-    final target = (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
-        ? fallbackUrl.trim()
-        : 'https://wa.me/${phone.replaceAll(RegExp(r'\D'), '')}'
-            '?text=${Uri.encodeComponent(text)}';
-    final ok = await openExternalUrl(target);
-    return ShareChannelOutcome(
-      launched: ok,
-      imageCopiedToClipboard: copied,
-    );
-  }
-
-  bool _triggerMailtoAnchor(String url) {
+  bool _triggerLinkAnchor(String url, {required bool newTab}) {
     final doc = _jsDocument;
     if (doc != null) {
       try {
         final anchor = doc.createElement('a');
         anchor.href = url;
-        anchor.target = '_self';
-        anchor.rel = 'noopener';
+        anchor.target = newTab ? '_blank' : '_self';
+        anchor.rel = newTab ? 'noopener noreferrer' : 'noopener';
         final body = doc.body;
         if (body != null) {
           body.appendChild(anchor);
@@ -255,8 +179,39 @@ class _WebAppLauncher implements AppLauncher {
         return true;
       } catch (_) {}
     }
-    _jsWindowOpen(url, '_self');
+    _jsWindowOpen(
+      url,
+      newTab ? '_blank' : '_self',
+      newTab ? 'noopener,noreferrer' : null,
+    );
     return true;
+  }
+
+  @override
+  Future<ShareChannelOutcome> shareToWhatsApp({
+    required String phone,
+    required String text,
+    Uint8List? imageBytes,
+    String? fallbackUrl,
+  }) async {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    final targetPhone =
+        digits.isNotEmpty ? digits : LocalApiClient.defaultFeedbackWhatsapp;
+    final copied = imageBytes != null &&
+        imageBytes.isNotEmpty &&
+        _triggerClipboardImageCopy(imageBytes);
+    final directWa =
+        'https://wa.me/$targetPhone?text=${Uri.encodeComponent(text)}';
+    final target = (fallbackUrl != null &&
+            fallbackUrl.trim().isNotEmpty &&
+            fallbackUrl.contains('wa.me/'))
+        ? fallbackUrl.trim()
+        : directWa;
+    final ok = _triggerLinkAnchor(target, newTab: true);
+    return ShareChannelOutcome(
+      launched: ok,
+      imageCopiedToClipboard: copied,
+    );
   }
 
   @override
@@ -267,28 +222,21 @@ class _WebAppLauncher implements AppLauncher {
     Uint8List? imageBytes,
     String? fallbackUrl,
   }) async {
-    if (imageBytes != null && imageBytes.isNotEmpty) {
-      final sharePayload = _buildSharePayloadIfSupported(
-        imageBytes: imageBytes,
-        title: subject,
-        text: text,
-      );
-      if (sharePayload != null) {
-        try {
-          await _jsNavigator!.share(sharePayload).toDart;
-          return const ShareChannelOutcome(launched: true, imageAttached: true);
-        } catch (_) {}
-      }
-    }
+    final targetEmail = email.trim().isNotEmpty
+        ? email.trim()
+        : LocalApiClient.defaultFeedbackEmail;
     final copied = imageBytes != null &&
         imageBytes.isNotEmpty &&
         _triggerClipboardImageCopy(imageBytes);
-    final target = (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
+    final directMailto = 'mailto:$targetEmail'
+        '?subject=${Uri.encodeComponent(subject)}'
+        '&body=${Uri.encodeComponent(text)}';
+    final target = (fallbackUrl != null &&
+            fallbackUrl.trim().isNotEmpty &&
+            fallbackUrl.toLowerCase().startsWith('mailto:'))
         ? fallbackUrl.trim()
-        : 'mailto:$email'
-            '?subject=${Uri.encodeComponent(subject)}'
-            '&body=${Uri.encodeComponent(text)}';
-    final ok = await openExternalUrl(target);
+        : directMailto;
+    final ok = _triggerLinkAnchor(target, newTab: false);
     return ShareChannelOutcome(
       launched: ok,
       imageCopiedToClipboard: copied,

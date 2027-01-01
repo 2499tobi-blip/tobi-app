@@ -1224,11 +1224,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('الشكوى والتقييم'), findsOneWidget);
-    expect(find.text('تقييم 5 نجمات'), findsOneWidget);
-    expect(find.text('تقييم 4 نجمات'), findsOneWidget);
+    expect(find.text('2499tobi@gmail.com • +249909520542'), findsOneWidget);
+    expect(find.text('تقييم 5 نجمات'), findsNothing);
+    expect(find.text('تقييم 4 نجمات'), findsNothing);
+    expect(find.text('الخطاب الرسمي وشعار التطبيق:'), findsNothing);
+    expect(find.text('تعليقات المستخدمين'), findsNothing);
+
+    await tester.tap(find.byTooltip('معاينة الخطاب الرسمي'));
+    await tester.pumpAndSettle();
     expect(find.text('الخطاب الرسمي وشعار التطبيق:'), findsOneWidget);
     expect(find.text('تطبيق توبي الرسمي • TOBI AI'), findsOneWidget);
-    expect(find.text('تعليقات المستخدمين'), findsNothing);
 
     await tester.tap(find.text('شكوى'));
     await tester.pumpAndSettle();

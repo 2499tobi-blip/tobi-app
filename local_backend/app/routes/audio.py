@@ -169,9 +169,11 @@ _GROQ_TRANSCRIPTION_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 _GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 _ARABIC_WHISPER_PROMPT = (
-    "محادثة باللغة العربية الفصحى الواضحة: مرحباً بك، كيف حالك، شكراً جزيلاً، "
-    "أريد تعديل الصورة، تعديل الفيديو، قراءة ملف بي دي إف، افتح يوتيوب، "
-    "اضبط المنبه، اشرح لي هذا الدرس خطوة بخطوة، ساعدني في حل هذه المسألة."
+    "محادثة باللغة العربية الفصحى والسودانية مع مصطلحات تقنية: "
+    "السلام عليكم، أهلاً يا زول، داير، عايز، برضو، عشان، طوالي، كيف الحال، "
+    "ممكن تشرح لي، أريد تعديل الصورة، تعديل الفيديو، قراءة ملف بي دي إف PDF، "
+    "واتساب، إيميل، افتح يوتيوب، اضبط المنبه، بايثون، فلاتر، هندسة، طب، "
+    "امتحان، تلخيص، اختبار، بطاقات الاستذكار، خطوة بخطوة، ساعدني في حل المسألة."
 )
 
 _ARABIC_STT_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -270,7 +272,7 @@ async def transcribe_audio_bytes(
         mime = mimetypes.guess_type(upload_name)[0] or "audio/webm"
 
         form_data: dict[str, str] = {
-            "model": "whisper-large-v3-turbo",
+            "model": "whisper-large-v3",
             "prompt": _ARABIC_WHISPER_PROMPT,
             "response_format": "verbose_json",
             "temperature": "0.0",
@@ -278,17 +280,45 @@ async def transcribe_audio_bytes(
         if normalized_lang:
             form_data["language"] = normalized_lang
 
+        used_model = "whisper-large-v3"
         try:
-            response = await _post_groq_audio_with_retry(
-                api_key=settings.groq_api_key,
-                timeout=settings.groq_timeout_seconds,
-                form_data=form_data,
-                upload_name=upload_name,
-                data=data,
-                mime=mime,
-            )
+            try:
+                response = await _post_groq_audio_with_retry(
+                    api_key=settings.groq_api_key,
+                    timeout=settings.groq_timeout_seconds,
+                    form_data=form_data,
+                    upload_name=upload_name,
+                    data=data,
+                    mime=mime,
+                )
+            except httpx.HTTPStatusError as first_err:
+                if first_err.response.status_code in {429, 500, 502, 503, 504}:
+                    used_model = "whisper-large-v3-turbo"
+                    form_data["model"] = used_model
+                    response = await _post_groq_audio_with_retry(
+                        api_key=settings.groq_api_key,
+                        timeout=settings.groq_timeout_seconds,
+                        form_data=form_data,
+                        upload_name=upload_name,
+                        data=data,
+                        mime=mime,
+                    )
+                else:
+                    raise
             payload = response.json()
             raw_text = (payload.get("text") or "").strip() if isinstance(payload, dict) else ""
+            if isinstance(payload, dict) and isinstance(payload.get("segments"), list):
+                voiced_parts = [
+                    str(seg.get("text") or "").strip()
+                    for seg in payload["segments"]
+                    if isinstance(seg, dict)
+                    and float(seg.get("no_speech_prob") or 0.0) <= 0.78
+                ]
+                joined = " ".join(p for p in voiced_parts if p).strip()
+                if payload["segments"] and not joined:
+                    raw_text = ""
+                elif joined:
+                    raw_text = joined
             if _SILENT_HALLUCINATION_RE.match(raw_text):
                 raw_text = ""
             detected_lang = (
@@ -297,7 +327,8 @@ async def transcribe_audio_bytes(
                 else "ar"
             )
             text = normalize_arabic_transcript(raw_text)
-            text = await _refine_arabic_transcript_with_groq(text, detected_lang)
+            if used_model != "whisper-large-v3":
+                text = await _refine_arabic_transcript_with_groq(text, detected_lang)
             duration = payload.get("duration") if isinstance(payload, dict) else None
             return {
                 "text": text,

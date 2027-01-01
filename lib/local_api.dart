@@ -169,6 +169,10 @@ class LocalApiClient extends ChangeNotifier {
       );
       unawaited(refreshCurrentUser());
     }
+    if (isCloudServer) {
+      // Pre-warm cloud server DNS/TLS connection right on startup so first reply is fast.
+      unawaited(checkHealth());
+    }
   }
 
   /// Updates the active Tobi backend URL (e.g. cloud Render URL vs laptop local server)
@@ -428,6 +432,8 @@ class LocalApiClient extends ChangeNotifier {
       '«$comment»',
       '',
       '👤 *المُرسِل:* $senderLabel',
+      '📧 *البريد الرسمي:* $defaultFeedbackEmail',
+      '📱 *واتساب الدعم:* +$defaultFeedbackWhatsapp',
       '🕒 *الوقت:* ${DateTime.now().toIso8601String()}',
       '',
       '*مع خالص التقدير، إدارة تطبيق توبي الرسمي — Tobi AI*',

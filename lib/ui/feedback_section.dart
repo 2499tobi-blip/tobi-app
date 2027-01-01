@@ -72,7 +72,7 @@ class _SettingsFeedbackHubState extends State<SettingsFeedbackHub> {
   int _selectedRating = 5;
   String _selectedCategory = 'rating';
   bool _submitting = false;
-  bool _hoveredCard = false;
+  bool _showCardPreview = false;
   FeedbackSubmitResult? _lastResult;
   Uint8List? _lastCapturedCardPng;
   String? _lastSubmittedNote;
@@ -351,337 +351,324 @@ class _SettingsFeedbackHubState extends State<SettingsFeedbackHub> {
   @override
   Widget build(BuildContext context) {
     final moodColor = _activeMoodColor;
+    final en = _en;
+    final isComplaint = _selectedCategory == 'complaint';
     final typedText = _commentController.text.trim();
     final livePreviewNote = typedText.isNotEmpty
         ? typedText
         : (_lastSubmittedNote ??
-            (_selectedCategory == 'complaint'
-                ? (_en
-                    ? 'Type complaint details here to appear in the official letter...'
-                    : 'اكتب تفاصيل الشكوى هنا لتظهر داخل الخطاب الرسمي...')
-                : (_en
-                    ? 'Official app rating of $_selectedRating of 5 stars.'
-                    : 'تقييم رسمي للتطبيق بـ $_selectedRating من 5 نجمات.')));
+            (isComplaint
+                ? (en
+                    ? 'Type complaint details here...'
+                    : 'اكتب تفاصيل الشكوى هنا...')
+                : (en
+                    ? 'Official app rating of $_selectedRating/5 stars.'
+                    : 'تقييم رسمي للتطبيق ($_selectedRating من 5 نجمات).')));
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hoveredCard = true),
-      onExit: (_) => setState(() => _hoveredCard = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-            colors: [
-              GeminiPalette.surface,
-              moodColor.withValues(alpha: _hoveredCard ? 0.10 : 0.05),
-            ],
-          ),
-          border: Border.all(
-            color: moodColor.withValues(alpha: _hoveredCard ? 0.45 : 0.22),
-            width: 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: moodColor.withValues(alpha: _hoveredCard ? 0.16 : 0.07),
-              blurRadius: _hoveredCard ? 24 : 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
+    Future<void> openGmailCompose() async {
+      final result = _lastResult;
+      final subject = result?.emailSubject ??
+          (isComplaint
+              ? 'تطبيق توبي الرسمي | شكوى وملاحظة رسمية'
+              : 'تطبيق توبي الرسمي | تقييم رسمي ($_selectedRating/5)');
+      final body = result?.officialLetterText.isNotEmpty == true
+          ? result!.officialLetterText
+          : (livePreviewNote);
+      final to = result?.emailRecipient ?? LocalApiClient.defaultFeedbackEmail;
+      final gmailUrl =
+          'https://mail.google.com/mail/?view=cm&fs=1&to=${Uri.encodeComponent(to)}'
+          '&su=${Uri.encodeComponent(subject)}'
+          '&body=${Uri.encodeComponent(body)}';
+      if (widget.onOpenUrl != null) {
+        await widget.onOpenUrl!(gmailUrl);
+      }
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: GeminiPalette.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: GeminiPalette.hairline.withValues(alpha: 0.75),
         ),
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Branded Header
-            Row(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  width: 48,
-                  height: 48,
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LinearGradient(
-                      colors: [
-                        moodColor.withValues(alpha: 0.8),
-                        widget.accentColor.withValues(alpha: 0.6),
-                      ],
-                    ),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Compact Header
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset(
+                  'assets/branding/tobi_logo.png',
+                  width: 34,
+                  height: 34,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const ColoredBox(
+                    color: Color(0xFF042B3E),
+                    child: Icon(Icons.auto_awesome, color: Colors.white, size: 18),
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
-                    child: Image.asset(
-                      'assets/branding/tobi_logo.png',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const ColoredBox(
-                        color: Color(0xFF042B3E),
-                        child: Icon(Icons.auto_awesome, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Complaint & Rating'
-                            : 'الشكوى والتقييم',
-                        style: const TextStyle(
-                          color: GeminiPalette.textPrimary,
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Send an official rating or complaint via email & WhatsApp'
-                            : 'أرسل شكواك أو تقييمك بخطاب رسمي مع شعار التطبيق إلى البريد والواتساب',
-                        style: const TextStyle(
-                          color: GeminiPalette.textMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Category Pills (تقييم / شكوى)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final entry in <(String, String, IconData, Color)>[
-                  (
-                    'rating',
-                    AppPreferencesController.instance.isEnglish
-                        ? 'Rating'
-                        : 'تقييم',
-                    Icons.star_rounded,
-                    const Color(0xFFFACC15),
-                  ),
-                  (
-                    'complaint',
-                    AppPreferencesController.instance.isEnglish
-                        ? 'Complaint'
-                        : 'شكوى',
-                    Icons.support_agent_rounded,
-                    GeminiPalette.coralRed,
-                  ),
-                ])
-                  ChoiceChip(
-                    avatar: Icon(
-                      entry.$3,
-                      size: 16,
-                      color: _selectedCategory == entry.$1
-                          ? entry.$4
-                          : GeminiPalette.textMuted,
-                    ),
-                    label: Text(entry.$2),
-                    selected: _selectedCategory == entry.$1,
-                    selectedColor: entry.$4.withValues(alpha: 0.20),
-                    labelStyle: TextStyle(
-                      color: _selectedCategory == entry.$1
-                          ? GeminiPalette.textPrimary
-                          : GeminiPalette.textSecondary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
-                    ),
-                    side: BorderSide(
-                      color: _selectedCategory == entry.$1
-                          ? entry.$4.withValues(alpha: 0.65)
-                          : GeminiPalette.hairline,
-                    ),
-                    onSelected: (_) =>
-                        setState(() => _selectedCategory = entry.$1),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // 5-Star & 4-Star Presets + Full 5-Star Interactive Selector
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                _QuickStarPresetCard(
-                  title: AppPreferencesController.instance.isEnglish
-                      ? '5-Star Rating'
-                      : 'تقييم 5 نجمات',
-                  subtitle: AppPreferencesController.instance.isEnglish
-                      ? 'Excellent experience'
-                      : 'تجربة ممتازة',
-                  starsCount: 5,
-                  selected: _selectedRating == 5 && _selectedCategory == 'rating',
-                  accentColor: const Color(0xFFFACC15),
-                  onTap: () => _selectStars(5),
-                ),
-                _QuickStarPresetCard(
-                  title: AppPreferencesController.instance.isEnglish
-                      ? '4-Star Rating'
-                      : 'تقييم 4 نجمات',
-                  subtitle: AppPreferencesController.instance.isEnglish
-                      ? 'Very good experience'
-                      : 'تجربة رائعة جداً',
-                  starsCount: 4,
-                  selected: _selectedRating == 4 && _selectedCategory == 'rating',
-                  accentColor: const Color(0xFF38BDF8),
-                  onTap: () => _selectStars(4),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.24),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: moodColor.withValues(alpha: 0.26),
                 ),
               ),
-              child: Column(
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      en ? 'Complaint & Rating' : 'الشكوى والتقييم',
+                      style: const TextStyle(
+                        color: GeminiPalette.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '${LocalApiClient.defaultFeedbackEmail} • +${LocalApiClient.defaultFeedbackWhatsapp}',
+                      textDirection: TextDirection.ltr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: GeminiPalette.textMuted,
+                        fontSize: 10.8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Single Compact Row: [تقييم | شكوى] + Inline 5 Stars
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (int s = 1; s <= 5; s++)
-                        Semantics(
-                          label: _en
-                              ? 'Rate $s out of 5 stars'
-                              : 'تقييم $s من 5 نجمات',
-                          button: true,
-                          child: InkWell(
+                  for (final entry in <(String, String, Color)>[
+                    ('rating', en ? 'Rating' : 'تقييم', const Color(0xFFFACC15)),
+                    ('complaint', en ? 'Complaint' : 'شكوى', GeminiPalette.coralRed),
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _selectedCategory = entry.$1),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
-                            onTap: () => _selectStars(s),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 5, vertical: 2),
-                              child: AnimatedScale(
-                                scale: s <= _selectedRating ? 1.16 : 0.94,
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOutBack,
-                                child: Icon(
-                                  s <= _selectedRating
-                                      ? Icons.star_rounded
-                                      : Icons.star_outline_rounded,
-                                  size: 32,
-                                  color: s <= _selectedRating
-                                      ? const Color(0xFFFACC15)
-                                      : GeminiPalette.textMuted,
-                                ),
-                              ),
+                            color: _selectedCategory == entry.$1
+                                ? entry.$3
+                                : GeminiPalette.surfaceHigh,
+                            border: Border.all(
+                              color: _selectedCategory == entry.$1
+                                  ? entry.$3
+                                  : GeminiPalette.hairline,
+                            ),
+                          ),
+                          child: Text(
+                            entry.$2,
+                            style: TextStyle(
+                              color: _selectedCategory == entry.$1
+                                  ? const Color(0xFF0B1320)
+                                  : GeminiPalette.textPrimary,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
-                    child: Text(
-                      _moodReactionText,
-                      key: ValueKey('mood_$_selectedRating'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: moodColor,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 12),
-
-            // Message Input Box (grows dynamically from 1 line to full length)
-            TextField(
-              controller: _commentController,
-              minLines: 1,
-              maxLines: null,
-              keyboardType: TextInputType.multiline,
-              onChanged: (_) => setState(() => _lastSubmittedNote = null),
-              style: const TextStyle(
-                color: GeminiPalette.textPrimary,
-                fontSize: 13.5,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int s = 1; s <= 5; s++)
+                    Semantics(
+                      label: en
+                          ? 'Rate $s out of 5 stars'
+                          : 'تقييم $s من 5 نجمات',
+                      button: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => _selectStars(s),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Icon(
+                            s <= _selectedRating
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            size: 27,
+                            color: s <= _selectedRating
+                                ? const Color(0xFFFACC15)
+                                : GeminiPalette.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              decoration: InputDecoration(
-                hintText: _selectedCategory == 'complaint'
-                    ? (_en
-                        ? 'Write your complaint details to send in an official letter...'
-                        : 'اكتب تفاصيل شكواك هنا لإرسالها بخطاب رسمي...')
-                    : (_en
-                        ? 'Write your feedback or note to appear in the official letter...'
-                        : 'اكتب رأيك أو ملاحظتك هنا لتظهر داخل الخطاب الرسمي...'),
-                hintStyle: const TextStyle(
-                  color: GeminiPalette.textMuted,
-                  fontSize: 12.5,
-                ),
-                filled: true,
-                fillColor: GeminiPalette.canvas.withValues(alpha: 0.72),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(color: GeminiPalette.hairline),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(color: GeminiPalette.hairline),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: moodColor, width: 1.4),
-                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _moodReactionText,
+            style: const TextStyle(
+              color: GeminiPalette.textSecondary,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Compact Message Input
+          TextField(
+            controller: _commentController,
+            minLines: 2,
+            maxLines: 5,
+            keyboardType: TextInputType.multiline,
+            onChanged: (_) => setState(() => _lastSubmittedNote = null),
+            style: const TextStyle(
+              color: GeminiPalette.textPrimary,
+              fontSize: 13,
+            ),
+            decoration: InputDecoration(
+              hintText: isComplaint
+                  ? (en
+                      ? 'Write your complaint briefly...'
+                      : 'اكتب تفاصيل شكواك باختصار...')
+                  : (en
+                      ? 'Write your rating note briefly...'
+                      : 'اكتب ملاحظتك أو تقييمك باختصار...'),
+              hintStyle: const TextStyle(
+                color: GeminiPalette.textMuted,
+                fontSize: 12,
+              ),
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              filled: true,
+              fillColor: GeminiPalette.canvas,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: GeminiPalette.hairline),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: GeminiPalette.hairline),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: moodColor, width: 1.3),
               ),
             ),
-            const SizedBox(height: 14),
+          ),
+          const SizedBox(height: 10),
 
-            // Live Official Branded Letter Preview Card (Captured as PNG & Shown Clearly)
+          // Primary Send + Optional Preview Toggle
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _submitting ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: moodColor,
+                    foregroundColor: const Color(0xFF0B1320),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _submitting
+                      ? const SizedBox.square(
+                          dimension: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0B1320),
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded, size: 17),
+                  label: Text(
+                    _submitting
+                        ? (en ? 'Sending...' : 'جارٍ الإرسال...')
+                        : (en
+                            ? 'Submit Rating / Complaint'
+                            : 'إرسال الشكوى والتقييم'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: en
+                    ? 'Preview official letter'
+                    : 'معاينة الخطاب الرسمي',
+                onPressed: () =>
+                    setState(() => _showCardPreview = !_showCardPreview),
+                icon: Icon(
+                  _showCardPreview
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 18,
+                  color: GeminiPalette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+
+          if (_showCardPreview) ...[
+            const SizedBox(height: 10),
             Text(
-              _en
-                  ? 'Official Letter & App Logo:'
-                  : 'الخطاب الرسمي وشعار التطبيق:',
+              en ? 'Official Letter & App Logo:' : 'الخطاب الرسمي وشعار التطبيق:',
               style: const TextStyle(
                 color: GeminiPalette.textSecondary,
-                fontSize: 12.5,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             RepaintBoundary(
               key: _letterCardKey,
               child: Container(
                 decoration: BoxDecoration(
                   color: const Color(0xFF0E1726),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: moodColor.withValues(alpha: 0.45),
-                    width: 1.2,
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Official Branded Banner with Visible App Logo Image
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 14),
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
-                          begin: Alignment.centerRight,
-                          end: Alignment.centerLeft,
                           colors: [
                             Color(0xFF042B3E),
                             Color(0xFF08698F),
@@ -691,167 +678,75 @@ class _SettingsFeedbackHubState extends State<SettingsFeedbackHub> {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                width: 1.8,
-                              ),
-                              color: Colors.white,
-                            ),
-                            clipBehavior: Clip.antiAlias,
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(9),
                             child: Image.asset(
                               'assets/branding/tobi_logo.png',
+                              width: 36,
+                              height: 36,
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => const ColoredBox(
                                 color: Color(0xFF042B3E),
                                 child: Icon(Icons.auto_awesome,
-                                    color: Colors.white),
+                                    color: Colors.white, size: 18),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _en
-                                      ? 'Tobi Official App • TOBI AI'
-                                      : 'تطبيق توبي الرسمي • TOBI AI',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  _selectedCategory == 'complaint'
-                                      ? (_en
-                                          ? 'Official Complaint Letter'
-                                          : 'خطاب شكوى رسمي')
-                                      : (_en
-                                          ? 'Official Rating & Feedback Letter'
-                                          : 'خطاب تقييم وملاحظة رسمي'),
-                                  style: const TextStyle(
-                                    color: Color(0xFFE0F2FE),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              en
+                                  ? 'Tobi Official App • TOBI AI'
+                                  : 'تطبيق توبي الرسمي • TOBI AI',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.all(12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: moodColor.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: moodColor.withValues(alpha: 0.45),
-                                  ),
-                                ),
-                                child: Text(
-                                  _selectedCategory == 'complaint'
-                                      ? (_en ? 'Official Complaint' : 'شكوى رسمية')
-                                      : (_en ? 'Official Rating' : 'تقييم رسمي'),
-                                  style: TextStyle(
-                                    color: moodColor,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const Spacer(),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  for (var s = 1; s <= 5; s++)
-                                    Icon(
-                                      s <= _selectedRating
-                                          ? Icons.star_rounded
-                                          : Icons.star_border_rounded,
-                                      size: 16,
-                                      color: s <= _selectedRating
-                                          ? const Color(0xFFFACC15)
-                                          : GeminiPalette.textMuted,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
                           Text(
-                            _en
-                                ? 'Dear Tobi Team,'
-                                : 'السلام عليكم ورحمة الله وبركاته،،',
-                            style: const TextStyle(
-                              color: GeminiPalette.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _officialIntro,
+                            '$_officialIntro\n$_ratingLabel',
                             style: const TextStyle(
                               color: GeminiPalette.textSecondary,
-                              fontSize: 12.5,
-                              height: 1.5,
+                              fontSize: 11.5,
+                              height: 1.4,
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _en
-                                ? 'Rating: $_ratingLabel'
-                                : 'التقييم: $_ratingLabel',
-                            style: TextStyle(
-                              color: moodColor,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           Container(
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               border: Border(
-                                right: BorderSide(color: moodColor, width: 3.5),
+                                right: BorderSide(color: moodColor, width: 3),
                               ),
                             ),
                             child: Text(
                               '«$livePreviewNote»',
                               style: const TextStyle(
                                 color: GeminiPalette.textPrimary,
-                                fontSize: 13,
-                                height: 1.55,
+                                fontSize: 12.2,
+                                height: 1.45,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 6),
                           Text(
-                            _officialClosing,
+                            '$_officialClosing\n${LocalApiClient.defaultFeedbackEmail} • +${LocalApiClient.defaultFeedbackWhatsapp}',
                             style: const TextStyle(
                               color: Color(0xFF7DD3FC),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -861,207 +756,105 @@ class _SettingsFeedbackHubState extends State<SettingsFeedbackHub> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+          ],
 
-            FilledButton.icon(
-              onPressed: _submitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: moodColor,
-                foregroundColor: const Color(0xFF0B1320),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF19352B),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: GeminiPalette.green.withValues(alpha: 0.45),
                 ),
               ),
-              icon: _submitting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Color(0xFF0B1320),
-                      ),
-                    )
-                  : const Icon(Icons.send_rounded),
-              label: Text(
-                _submitting
-                    ? (AppPreferencesController.instance.isEnglish
-                        ? 'Preparing & sending official letter...'
-                        : 'جارٍ إعداد وإرسال الخطاب الرسمي...')
-                    : (AppPreferencesController.instance.isEnglish
-                        ? 'Submit Rating / Complaint'
-                        : 'إرسال الشكوى والتقييم'),
-                style:
-                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-              ),
-            ),
-
-            if (_statusMessage != null) ...[
-              const SizedBox(height: 12),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF19352B),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: GeminiPalette.green.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      _statusMessage!,
-                      style: const TextStyle(
-                        color: GeminiPalette.green,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    _statusMessage!,
+                    style: const TextStyle(
+                      color: GeminiPalette.green,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
-                    if (_lastResult != null) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (!_lastResult!.whatsappSent)
-                            FilledButton.tonalIcon(
-                              onPressed: _sendViaWhatsApp,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF163D2B),
-                                foregroundColor: const Color(0xFF4ADE80),
-                              ),
-                              icon: const Icon(Icons.chat_rounded, size: 17),
-                              label: Text(_en ? 'Send via WhatsApp' : 'إرسال عبر واتساب'),
+                  ),
+                  if (_lastResult != null) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (!_lastResult!.whatsappSent)
+                          FilledButton.tonalIcon(
+                            onPressed: _sendViaWhatsApp,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF163D2B),
+                              foregroundColor: const Color(0xFF4ADE80),
+                              visualDensity: VisualDensity.compact,
                             ),
-                          if (!_lastResult!.emailSent &&
-                              _lastResult!.mailtoUrl.isNotEmpty)
-                            FilledButton.tonalIcon(
-                              onPressed: _sendViaEmail,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: GeminiPalette.activePill,
-                                foregroundColor: GeminiPalette.activePillInk,
-                              ),
-                              icon: const Icon(Icons.mail_outline_rounded,
-                                  size: 17),
-                              label: Text(_en ? 'Send via Email' : 'إرسال بالإيميل'),
+                            icon: const Icon(Icons.chat_rounded, size: 15),
+                            label: Text(en
+                                ? 'Send via WhatsApp'
+                                : 'إرسال عبر واتساب'),
+                          ),
+                        if (!_lastResult!.emailSent &&
+                            _lastResult!.mailtoUrl.isNotEmpty)
+                          FilledButton.tonalIcon(
+                            onPressed: _sendViaEmail,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: GeminiPalette.activePill,
+                              foregroundColor: GeminiPalette.activePillInk,
+                              visualDensity: VisualDensity.compact,
                             ),
+                            icon: const Icon(Icons.mail_outline_rounded,
+                                size: 15),
+                            label: Text(en
+                                ? 'Send via Email'
+                                : 'إرسال بالإيميل'),
+                          ),
+                        if (!_lastResult!.emailSent && widget.onOpenUrl != null)
+                          OutlinedButton.icon(
+                            onPressed: openGmailCompose,
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(Icons.open_in_new_rounded,
+                                size: 14),
+                            label: Text(en ? 'Open Gmail' : 'فتح في Gmail'),
+                          ),
+                        if (_showCardPreview || _lastCapturedCardPng != null)
                           OutlinedButton.icon(
                             onPressed: _saveBrandedCardImage,
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFFE0F2FE),
                               side: const BorderSide(color: Color(0xFF38BDF8)),
+                              visualDensity: VisualDensity.compact,
                             ),
-                            icon: const Icon(Icons.image_outlined, size: 17),
-                            label: Text(_en
-                                ? 'Save Branded Letter Image'
-                                : 'حفظ صورة الخطاب بالشعار'),
+                            icon: const Icon(Icons.image_outlined, size: 15),
+                            label: Text(en
+                                ? 'Save Card'
+                                : 'حفظ صورة البطاقة'),
                           ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ] else if (_errorMessage != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _errorMessage!,
-                style: const TextStyle(
-                  color: GeminiPalette.coralRed,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickStarPresetCard extends StatelessWidget {
-  const _QuickStarPresetCard({
-    required this.title,
-    required this.subtitle,
-    required this.starsCount,
-    required this.selected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final int starsCount;
-  final bool selected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            color: selected
-                ? accentColor.withValues(alpha: 0.18)
-                : GeminiPalette.surfaceHigh,
-            border: Border.all(
-              color: selected
-                  ? accentColor.withValues(alpha: 0.85)
-                  : GeminiPalette.hairline,
-              width: selected ? 1.5 : 1.0,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color:
-                          selected ? accentColor : GeminiPalette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < starsCount; i++)
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 14,
-                          color: Color(0xFFFACC15),
-                        ),
-                    ],
-                  ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  color: GeminiPalette.textMuted,
-                  fontSize: 11,
-                ),
+            ),
+          ] else if (_errorMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage!,
+              style: const TextStyle(
+                color: GeminiPalette.coralRed,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
-            ],
-          ),
-        ),
+            ),
+          ],
+        ],
       ),
     );
   }

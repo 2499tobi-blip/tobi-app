@@ -1485,7 +1485,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             transcript = (await _transcriptionService.transcribe(
               audioBytes: recorded.bytes,
               filename: recorded.filename,
-              language: 'ar',
+              language: AppPreferencesController.instance.isEnglish ? 'en' : 'ar',
             ))
                 .trim();
           } catch (_) {
@@ -1540,7 +1540,9 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     await _stopSpeaking();
     _micBaseText = _messageController.text.trim();
     try {
-      await _micRecorder.startRecording(languageHint: 'ar');
+      await _micRecorder.startRecording(
+        languageHint: AppPreferencesController.instance.isEnglish ? 'en' : 'ar',
+      );
       if (!mounted) return;
       _recordingTimer?.cancel();
       setState(() {

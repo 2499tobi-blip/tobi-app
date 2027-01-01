@@ -201,7 +201,7 @@ class _WebMicRecorder implements MicRecorder {
           } catch (_) {}
         }
 
-        final options = <String, Object>{'audioBitsPerSecond': 128000};
+        final options = <String, Object>{'audioBitsPerSecond': 64000};
         if (supportedMime != null) {
           options['mimeType'] = supportedMime;
         }
@@ -252,7 +252,7 @@ class _WebMicRecorder implements MicRecorder {
     if (recognition == null) return false;
     try {
       recognition
-        ..lang = languageHint == 'en' ? 'en-US' : 'ar-SD'
+        ..lang = languageHint == 'en' ? 'en-US' : 'ar-SA'
         ..interimResults = true
         ..continuous = true;
 

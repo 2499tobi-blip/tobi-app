@@ -267,6 +267,7 @@ async def stream_chat(
     search_context: str = "",
     *,
     persona_instructions: str | None = None,
+    mode: str = "fast",
 ) -> AsyncIterator[str]:
     """Streams live answer tokens directly from Groq or local Ollama."""
     system = _build_chat_system_prompt(
@@ -282,20 +283,74 @@ async def stream_chat(
                 status_code=503,
                 detail="GROQ_API_KEY is not configured in the Tobi backend environment.",
             )
+        is_deep = mode == "deep"
+        recent_history = history[-30:] if is_deep else history[-12:]
         messages = [{"role": "system", "content": system}]
-        messages.extend(history[-30:])
+        messages.extend(recent_history)
         messages.append({"role": "user", "content": message})
+        effort = reasoning_effort(message) if is_deep else "low"
         payload = {
             "model": settings.groq_model,
             "messages": messages,
             "stream": True,
             "max_completion_tokens": (
-                1800 if reasoning_effort(message) == "high" else 1100
+                1800 if (is_deep or effort == "high") else 950
             ),
-            "reasoning_effort": reasoning_effort(message),
+            "reasoning_effort": effort,
         }
         try:
-            async with httpx.AsyncClient(timeout=settings.groq_timeout_seconds) as client:
+            pooled = _get_pooled_client(settings.groq_timeout_seconds)
+            if pooled is not None:
+                stream_ctx = pooled.stream(
+                    "POST",
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json=payload,
+                )
+            else:
+                temp_client = httpx.AsyncClient(timeout=settings.groq_timeout_seconds)
+                stream_ctx = None
+            if pooled is not None:
+                async with stream_ctx as response:
+                    if response.status_code in {401, 403}:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="Groq rejected the API key or project permissions. Check GROQ_API_KEY.",
+                        )
+                    if response.status_code == 429:
+                        raise HTTPException(
+                            status_code=429,
+                            detail="Groq API quota or rate limit reached. Check your Groq account limits.",
+                        )
+                    if response.status_code >= 500:
+                        raise HTTPException(
+                            status_code=502, detail="Groq is temporarily unavailable."
+                        )
+                    if response.status_code >= 400:
+                        raise HTTPException(
+                            status_code=502,
+                            detail="Groq rejected the streaming request. Check the model and API settings.",
+                        )
+                    async for raw_line in response.aiter_lines():
+                        line = raw_line.strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_part = line[5:].strip()
+                        if data_part == "[DONE]":
+                            break
+                        try:
+                            parsed = json.loads(data_part)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = parsed.get("choices") or []
+                        if not choices or not isinstance(choices[0], dict):
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        token = delta.get("content") if isinstance(delta, dict) else None
+                        if isinstance(token, str) and token:
+                            yield token
+                return
+            async with temp_client as client:
                 async with client.stream(
                     "POST",
                     "https://api.groq.com/openai/v1/chat/completions",

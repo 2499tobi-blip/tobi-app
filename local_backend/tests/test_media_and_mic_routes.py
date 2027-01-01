@@ -275,7 +275,7 @@ def test_audio_transcribe_uses_groq_whisper(
     )
     assert response.status_code == 200
     assert response.json()["text"] == "أهلاً يا زول كيفنك اليوم"
-    assert captured["data"]["model"] == "whisper-large-v3-turbo"
+    assert captured["data"]["model"] == "whisper-large-v3"
     assert captured["file_name"] == "voice.webm"
 
 

@@ -65,9 +65,9 @@ def test_collaborative_shared_room_flow_and_qr_png(
             "emotion": "helpful",
         }
 
-    async def fake_stream_chat(prompt, history, lang, context="", persona_instructions=None):
+    async def fake_stream_chat(prompt, history, lang, context="", persona_instructions=None, mode="fast"):
         captured_calls.append(
-            {"prompt": prompt, "history": history, "persona": persona_instructions}
+            {"prompt": prompt, "history": history, "persona": persona_instructions, "mode": mode}
         )
         yield "تم "
         yield "التنسيق بنجاح!"

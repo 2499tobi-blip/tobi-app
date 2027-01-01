@@ -42,6 +42,13 @@ def _send_smtp_plain_email_sync(
     msg.set_content(body_text, subtype="plain", charset="utf-8")
     msg.add_alternative(html_body, subtype="html", charset="utf-8")
 
+    if smtp_port == 465:
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20) as server:
+            server.ehlo()
+            server.login(smtp_username, smtp_password)
+            server.send_message(msg)
+        return
+
     with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
         server.ehlo()
         if use_tls:

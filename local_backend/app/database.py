@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +10,65 @@ from psycopg.rows import dict_row
 
 from .config import settings
 
+_ORIGINAL_PSYCOPG_CONNECT = psycopg.connect
+_PG_POOL_LOCK = threading.Lock()
+_PG_POOLS: dict[str, list[Any]] = {}
+_PG_POOL_MAX_IDLE = 6
+
+
+def _checkout_postgres(dsn: str) -> Any:
+    with _PG_POOL_LOCK:
+        bucket = _PG_POOLS.get(dsn)
+        while bucket:
+            candidate = bucket.pop()
+            if not getattr(candidate, "closed", True) and not getattr(
+                candidate, "broken", False
+            ):
+                return candidate
+            try:
+                candidate.close()
+            except Exception:
+                pass
+    return _ORIGINAL_PSYCOPG_CONNECT(dsn, connect_timeout=10, row_factory=dict_row)
+
+
+def _checkin_postgres(dsn: str, conn: Any) -> None:
+    if getattr(conn, "closed", True) or getattr(conn, "broken", False):
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    try:
+        conn.rollback()
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    with _PG_POOL_LOCK:
+        bucket = _PG_POOLS.setdefault(dsn, [])
+        if len(bucket) < _PG_POOL_MAX_IDLE:
+            bucket.append(conn)
+            return
+    try:
+        conn.close()
+    except Exception:
+        pass
+
 
 class DatabaseConnection:
-    def __init__(self, connection: Any, *, is_postgres: bool) -> None:
+    def __init__(
+        self,
+        connection: Any,
+        *,
+        is_postgres: bool,
+        pool_dsn: str | None = None,
+    ) -> None:
         self._connection = connection
         self._is_postgres = is_postgres
+        self._pool_dsn = pool_dsn
 
     def execute(
         self, query: str, parameters: tuple[Any, ...] = ()
@@ -26,6 +81,9 @@ class DatabaseConnection:
         self._connection.commit()
 
     def close(self) -> None:
+        if self._pool_dsn is not None:
+            _checkin_postgres(self._pool_dsn, self._connection)
+            return
         self._connection.close()
 
     def __enter__(self) -> DatabaseConnection:
@@ -54,6 +112,13 @@ def _connect_sqlite(path: Path) -> DatabaseConnection:
 
 def connect() -> DatabaseConnection:
     if settings.database_url:
+        if psycopg.connect is _ORIGINAL_PSYCOPG_CONNECT:
+            dsn = settings.database_url
+            return DatabaseConnection(
+                _checkout_postgres(dsn),
+                is_postgres=True,
+                pool_dsn=dsn,
+            )
         connection = psycopg.connect(
             settings.database_url,
             connect_timeout=10,

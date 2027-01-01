@@ -1385,6 +1385,7 @@ async def stream_shared_room_message(
                 payload.translationLanguage,
                 context,
                 persona_instructions=persona,
+                mode=payload.mode,
             ):
                 chunks.append(tok)
                 yield _sse("delta", {"token": tok})
