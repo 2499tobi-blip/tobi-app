@@ -198,6 +198,21 @@ class _FileToolsScreenState extends State<FileToolsScreen> {
     }
   }
 
+  void _clearSelectedFile() {
+    setState(() {
+      _file = null;
+      _kind = null;
+      _operation = null;
+      _result = null;
+      _resultFileBytes = null;
+      _resultFilename = null;
+      _editedImageBytes = null;
+      _imageMetaLabel = null;
+      _videoMetaLabel = null;
+      _videoStripFrames = const [];
+    });
+  }
+
   @override
   void dispose() {
     _instructionController.dispose();
@@ -214,15 +229,16 @@ class _FileToolsScreenState extends State<FileToolsScreen> {
     super.dispose();
   }
 
-  Future<void> _pickFile() async {
+  Future<void> _pickFile({FileType? preferredType}) async {
     try {
-      final pickerType = widget.initialFile != null
-          ? switch (_kind) {
-              _FileKind.image => FileType.image,
-              _FileKind.video => FileType.video,
-              _ => FileType.any,
-            }
-          : FileType.any;
+      final pickerType = preferredType ??
+          (widget.initialFile != null
+              ? switch (_kind) {
+                  _FileKind.image => FileType.image,
+                  _FileKind.video => FileType.video,
+                  _ => FileType.any,
+                }
+              : FileType.any);
       final result = await FilePicker.platform.pickFiles(
         type: pickerType,
         withData: true,
@@ -1578,6 +1594,7 @@ class _FileToolsScreenState extends State<FileToolsScreen> {
         final en = prefs.isEnglish;
         final palette = TobiSurfaceColors.of(prefs.isLightMode);
         final blue = palette.resolveAccent(const Color(0xFF38BDF8));
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
 
         final studioModes = [
           (
@@ -1585,18 +1602,21 @@ class _FileToolsScreenState extends State<FileToolsScreen> {
             title: en ? 'Image Lab' : 'استوديو الصور',
             sub: en ? 'HD, filters, crop & AI' : 'فلاتر، عزل خلفية، HDR',
             color: const Color(0xFFA78BFA),
+            pickerType: FileType.image,
           ),
           (
             icon: Icons.movie_creation_rounded,
             title: en ? 'Video Montage' : 'مونتاج الفيديو',
             sub: en ? 'Visual trim, speed & MP3' : 'قص مرئي، سرعة، وضغط',
             color: const Color(0xFF2DD4BF),
+            pickerType: FileType.video,
           ),
           (
             icon: Icons.description_rounded,
             title: en ? 'Smart Docs' : 'المستندات والـ PDF',
             sub: en ? 'Read, summarize & edit' : 'قراءة، تلخيص، وتعديل',
             color: const Color(0xFFF59E0B),
+            pickerType: FileType.any,
           ),
         ];
 
@@ -1608,236 +1628,151 @@ class _FileToolsScreenState extends State<FileToolsScreen> {
               constraints: const BoxConstraints(maxWidth: 840),
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
-                  20,
-                  widget.embedded ? 14 : 20,
-                  20,
+                  18,
+                  16,
+                  18,
                   widget.embedded ? 96 : 24,
                 ),
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24),
-                      gradient: LinearGradient(
-                        begin: AlignmentDirectional.topStart,
-                        end: AlignmentDirectional.bottomEnd,
-                        colors: palette.isLight
-                            ? [
-                                blue.withValues(alpha: 0.14),
-                                Colors.white,
-                                const Color(0xFFF5F3FF),
-                              ]
-                            : [
-                                blue.withValues(alpha: 0.18),
-                                palette.surface,
-                                const Color(0xFF1A1530),
-                              ],
+                  if (_file == null) ...[
+                    Text(
+                      widget.embedded
+                          ? (en ? 'File Tools' : 'أدوات الملفات')
+                          : (en
+                              ? 'Creative Media & Docs Studio'
+                              : 'استوديو الوسائط والمستندات الذكي'),
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: widget.embedded ? 20 : 18,
+                        fontWeight: FontWeight.w800,
                       ),
-                      border: Border.all(
-                        color: blue.withValues(alpha: palette.isLight ? 0.30 : 0.35),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: palette.isLight ? 0.05 : 0.22),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    const SizedBox(height: 4),
+                    Text(
+                      en
+                          ? 'Tap a category to pick your file and open its editor inside'
+                          : 'اضغط على أي أداة لفتح الملف والتعديل عليه بالداخل',
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    for (final m in studioModes) ...[
+                      _FileStudioNavTile(
+                        icon: m.icon,
+                        accent: palette.resolveAccent(m.color),
+                        title: m.title,
+                        subtitle: m.sub,
+                        palette: palette,
+                        isRtl: isRtl,
+                        onTap: _busy
+                            ? null
+                            : () => _pickFile(preferredType: m.pickerType),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    const SizedBox(height: 4),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _pickFile(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: blue,
+                        side: BorderSide(color: blue.withValues(alpha: 0.45)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(Icons.cloud_upload_rounded, size: 20),
+                      label: Text(
+                        en ? 'Choose File' : 'اختيار ملف',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ] else ...[
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(15),
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFF38BDF8), Color(0xFF818CF8)],
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.auto_fix_high_rounded,
-                                color: Colors.white,
-                                size: 24,
-                              ),
+                        if (widget.initialFile == null) ...[
+                          TextButton.icon(
+                            onPressed: _busy ? null : _clearSelectedFile,
+                            icon: Icon(
+                              isRtl
+                                  ? Icons.arrow_forward_rounded
+                                  : Icons.arrow_back_rounded,
+                              size: 18,
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.embedded
-                                        ? (en ? 'File Tools' : 'أدوات الملفات')
-                                        : (en
-                                            ? 'Creative Media & Docs Studio'
-                                            : 'استوديو الوسائط والمستندات الذكي'),
-                                    style: TextStyle(
-                                      color: palette.textPrimary,
-                                      fontSize: widget.embedded ? 20 : 17.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    en
-                                        ? 'Upload an image or video to edit, or a PDF / any file to read and ask questions about.'
-                                        : 'ارفع صورة أو فيديو للتعديل والمونتاج، أو ملف PDF وأي صيغة لقراءته والأسئلة عليه.',
-                                    style: TextStyle(
-                                      color: palette.textMuted,
-                                      fontSize: 12.8,
-                                      height: 1.45,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        LayoutBuilder(
-                          builder: (context, c) {
-                            final narrow = c.maxWidth < 500;
-                            return Wrap(
-                              spacing: 10,
-                              runSpacing: 10,
-                              children: [
-                                for (final m in studioModes)
-                                  SizedBox(
-                                    width: narrow
-                                        ? c.maxWidth
-                                        : (c.maxWidth - 20) / 3,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(11),
-                                      decoration: BoxDecoration(
-                                        color: palette.surface.withValues(
-                                          alpha: palette.isLight ? 0.92 : 0.72,
-                                        ),
-                                        borderRadius: BorderRadius.circular(15),
-                                        border: Border.all(
-                                          color: palette.hairline,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Icon(m.icon,
-                                              color: palette.resolveAccent(m.color),
-                                              size: 20),
-                                          const SizedBox(width: 9),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  m.title,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: palette.textPrimary,
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  m.sub,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: palette.textMuted,
-                                                    fontSize: 11,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(18),
-                            onTap: _busy ? null : _pickFile,
-                            child: Container(
+                            label: Text(en ? 'Tools' : 'الأدوات'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: blue,
+                              backgroundColor: blue.withValues(alpha: 0.12),
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 18, vertical: 16),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(18),
-                                color: blue.withValues(
-                                    alpha: palette.isLight ? 0.08 : 0.12),
-                                border: Border.all(
-                                  color: blue.withValues(alpha: 0.55),
-                                  width: 1.4,
-                                ),
+                                horizontal: 12,
+                                vertical: 8,
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.cloud_upload_rounded,
-                                      color: blue, size: 22),
-                                  const SizedBox(width: 10),
-                                  Flexible(
-                                    child: Text(
-                                      _file?.name ??
-                                          (en ? 'Choose File' : 'اختيار ملف'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: blue,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14.5,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
                             ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Text(
+                            _file!.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton.icon(
+                          onPressed: _busy ? null : () => _pickFile(),
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          label: Text(en ? 'Choose File' : 'تغيير الملف'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: blue,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                    if (_file != null) ...[
-                      const SizedBox(height: 16),
-                      if (_kind == _FileKind.image) _buildImagePreviewSection(),
-                      if (_kind == _FileKind.video) _buildVideoPreviewSection(),
-                      _buildAiMagicEditCard(),
-                      const SizedBox(height: 14),
-                      if (_resultFileBytes != null &&
-                          _resultFilename != null &&
-                          _kind != _FileKind.image) ...[
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            FilledButton.tonalIcon(
-                              onPressed: _downloadSavedOutput,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF004A77),
-                                foregroundColor: const Color(0xFFC2E7FF),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 13),
-                              ),
-                              icon: const Icon(Icons.download_rounded),
-                              label: Text(en
-                                  ? 'Download edited file ($_resultFilename)'
-                                  : 'تنزيل الملف المعدّل ($_resultFilename)'),
+                    const SizedBox(height: 14),
+                    if (_kind == _FileKind.image) _buildImagePreviewSection(),
+                    if (_kind == _FileKind.video) _buildVideoPreviewSection(),
+                    _buildAiMagicEditCard(),
+                    const SizedBox(height: 14),
+                    if (_resultFileBytes != null &&
+                        _resultFilename != null &&
+                        _kind != _FileKind.image) ...[
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: _downloadSavedOutput,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF004A77),
+                              foregroundColor: const Color(0xFFC2E7FF),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 13),
                             ),
-                            if (widget.onSendEditedToChat != null)
-                              FilledButton.tonalIcon(
-                                onPressed: () {
+                            icon: const Icon(Icons.download_rounded),
+                            label: Text(en
+                                ? 'Download edited file ($_resultFilename)'
+                                : 'تنزيل الملف المعدّل ($_resultFilename)'),
+                          ),
+                          if (widget.onSendEditedToChat != null)
+                            FilledButton.tonalIcon(
+                              onPressed: () {
                                   widget.onSendEditedToChat!(
                                     _resultFilename!,
                                     _resultFileBytes!,
@@ -2133,6 +2068,97 @@ class _SliderTile extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _FileStudioNavTile extends StatelessWidget {
+  const _FileStudioNavTile({
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    required this.palette,
+    required this.isRtl,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final TobiSurfaceColors palette;
+  final bool isRtl;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: palette.hairline.withValues(alpha: 0.72),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: accent.withValues(alpha: 0.3)),
+                ),
+                child: Icon(icon, color: accent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 11.8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                isRtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                color: palette.textMuted,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

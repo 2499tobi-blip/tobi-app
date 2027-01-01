@@ -137,6 +137,11 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('رياضيات'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byType(TextField).first, 'حل المعادلات');
     await tester.pump();
 
@@ -223,7 +228,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('الأستاذ الخصوصي'), findsOneWidget);
-      expect(find.text('اختر المادة:'), findsOneWidget);
+      expect(find.text('رياضيات'), findsOneWidget);
+      expect(find.text('أسلوب الشرح:'), findsNothing);
+      expect(tester.takeException(), isNull,
+          reason: 'Unexpected overflow/exception in catalog at $size');
+
+      await tester.ensureVisible(find.text('رياضيات'));
+      await tester.tap(find.text('رياضيات'));
+      await tester.pumpAndSettle();
+
       expect(find.text('أسلوب الشرح:'), findsOneWidget);
       expect(find.text('مختصر وزبدة'), findsOneWidget);
       expect(find.text('مبسّط جداً'), findsOneWidget);
@@ -232,17 +245,33 @@ void main() {
       expect(find.text('اختبرني الآن'), findsOneWidget);
       expect(find.text('بطاقات الاستذكار'), findsOneWidget);
       expect(tester.takeException(), isNull,
-          reason: 'Unexpected overflow/exception in secondary at $size');
+          reason: 'Unexpected overflow/exception in secondary workspace at $size');
+
+      await tester.tap(find.text('المواد'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('ابتدائي / أساس'));
+      await tester.pumpAndSettle();
+      expect(find.text('مادة أخرى (إدخال يدوي)'), findsOneWidget);
+      await tester.ensureVisible(find.text('مادة أخرى (إدخال يدوي)'));
+      await tester.tap(find.text('مادة أخرى (إدخال يدوي)'));
       await tester.pumpAndSettle();
       expect(find.text('أدخل المادة الدراسية يدوياً (ابتدائي):'), findsOneWidget);
       expect(tester.takeException(), isNull,
           reason: 'Unexpected overflow/exception in primary at $size');
 
+      await tester.tap(find.text('المواد'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('جامعي'));
       await tester.pumpAndSettle();
-      expect(find.text('كتالوج تخصصات الجامعة:'), findsOneWidget);
+      expect(find.text('اختر الكلية أو المجال الدراسي'), findsOneWidget);
+      await tester.ensureVisible(
+        find.text('تصفح أو ابحث في جميع التخصصات'),
+      );
+      await tester.tap(find.text('تصفح أو ابحث في جميع التخصصات'));
+      await tester.pumpAndSettle();
+      expect(find.text('جميع تخصصات الجامعة'), findsOneWidget);
       expect(tester.takeException(), isNull,
           reason: 'Unexpected overflow/exception in university at $size');
     }

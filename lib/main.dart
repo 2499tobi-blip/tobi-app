@@ -3718,54 +3718,8 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Branded ambient glow halo around the sparkle
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        const Color(0xFF38BDF8).withValues(alpha: isLight ? 0.16 : 0.22),
-                        const Color(0xFF818CF8).withValues(alpha: isLight ? 0.08 : 0.10),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                  child: const GeminiSparkleIcon(size: 58, glow: true),
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: palette.surface.withValues(alpha: isLight ? 0.92 : 0.72),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: const Color(0xFF38BDF8).withValues(alpha: isLight ? 0.35 : 0.28),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.auto_awesome_rounded,
-                          size: 13, color: Color(0xFF38BDF8)),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          en ? 'Your Smart AI Workspace' : 'مساحة عملك الذكية المتكاملة',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: isLight
-                                ? const Color(0xFF0369A1)
-                                : const Color(0xFFBAE6FD),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
+                const GeminiSparkleIcon(size: 52, glow: true),
+                const SizedBox(height: 18),
                 ShaderMask(
                   shaderCallback: (bounds) => LinearGradient(
                     colors: isLight
@@ -5171,77 +5125,6 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                 }),
               ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ChoiceChip(
-                    avatar: Icon(
-                      _deepMode ? Icons.psychology_alt_rounded : Icons.bolt_rounded,
-                      size: 14,
-                      color: _deepMode ? _accentColor : TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).textSecondary,
-                    ),
-                    label: Text(
-                      _deepMode
-                          ? (AppPreferencesController.instance.isEnglish
-                              ? 'Deep Thinking'
-                              : 'تفكير عميق')
-                          : (AppPreferencesController.instance.isEnglish
-                              ? 'Fast Mode'
-                              : 'سريع'),
-                      style: const TextStyle(fontSize: 11.5, height: 1.3),
-                    ),
-                    selected: _deepMode,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    selectedColor: _accentColor.withValues(alpha: 0.2),
-                    side: BorderSide(
-                      color: _deepMode
-                          ? _accentColor.withValues(alpha: 0.6)
-                          : TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).hairline,
-                    ),
-                    onSelected: (v) => setState(() => _deepMode = v),
-                  ),
-                  if (_activeSharedRoom != null)
-                    ChoiceChip(
-                      avatar: Icon(
-                        _sharedRoomAskAi
-                            ? Icons.auto_awesome_rounded
-                            : Icons.groups_rounded,
-                        size: 14,
-                        color: _sharedRoomAskAi
-                            ? _accentColor
-                            : _sp.textSecondary,
-                      ),
-                      label: Text(
-                        _sharedRoomAskAi
-                            ? (AppPreferencesController.instance.isEnglish
-                                ? 'Ask Tobi (Team)'
-                                : 'اسأل توبي مع الفريق')
-                            : (AppPreferencesController.instance.isEnglish
-                                ? 'Team Note Only'
-                                : 'رسالة للفريق فقط'),
-                        style: const TextStyle(fontSize: 11.5, height: 1.3),
-                      ),
-                      selected: !_sharedRoomAskAi,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      selectedColor: _accentColor.withValues(alpha: 0.2),
-                      side: BorderSide(color: _sp.hairline),
-                      onSelected: (v) => setState(() => _sharedRoomAskAi = !v),
-                    ),
-                  _buildComposerMoreMenu(),
-                ],
-              ),
-            ),
-          ),
           GlassSurface(
             borderRadius: 28,
             tintColor: TobiSurfaceColors.of(AppPreferencesController.instance.isLightMode).surface,
@@ -5252,8 +5135,8 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             borderOpacity: _isRecording ? 0.85 : 0.78,
             padding: const EdgeInsetsDirectional.only(
                 start: 16, end: 10, top: 8, bottom: 8),
-            child: LayoutBuilder(
-              builder: (context, composerBox) {
+            child: Builder(
+              builder: (context) {
                 final palette = TobiSurfaceColors.of(
                     AppPreferencesController.instance.isLightMode);
                 final textField = Focus(
@@ -5283,21 +5166,83 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                       ? 'Upload PDF or any file'
                       : 'رفع PDF أو أي ملف للشات',
                   visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                   color: _attachedFileName != null
                       ? _accentColor
                       : palette.textSecondary,
                   onPressed: _savingMessage ? null : _pickAndAttachAnyFile,
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 22),
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 21),
                 );
                 final toolsBtn = IconButton(
                   tooltip: AppPreferencesController.instance.isEnglish
                       ? 'File Tools'
                       : 'أدوات الملفات',
                   visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                   color: palette.textSecondary,
                   onPressed: _savingMessage ? null : _openStudioSheet,
-                  icon: const Icon(Icons.tune_rounded, size: 21),
+                  icon: const Icon(Icons.tune_rounded, size: 20),
                 );
+                final modePill = ChoiceChip(
+                  avatar: Icon(
+                    _deepMode ? Icons.psychology_alt_rounded : Icons.bolt_rounded,
+                    size: 13.5,
+                    color: _deepMode ? _accentColor : palette.textSecondary,
+                  ),
+                  label: Text(
+                    _deepMode
+                        ? (AppPreferencesController.instance.isEnglish
+                            ? 'Deep Thinking'
+                            : 'تفكير عميق')
+                        : (AppPreferencesController.instance.isEnglish
+                            ? 'Fast Mode'
+                            : 'سريع'),
+                    style: const TextStyle(fontSize: 11.2, height: 1.3),
+                  ),
+                  selected: _deepMode,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  selectedColor: _accentColor.withValues(alpha: 0.2),
+                  side: BorderSide(
+                    color: _deepMode
+                        ? _accentColor.withValues(alpha: 0.6)
+                        : palette.hairline,
+                  ),
+                  onSelected: (v) => setState(() => _deepMode = v),
+                );
+                final teamAiPill = _activeSharedRoom != null
+                    ? ChoiceChip(
+                        avatar: Icon(
+                          _sharedRoomAskAi
+                              ? Icons.auto_awesome_rounded
+                              : Icons.groups_rounded,
+                          size: 13.5,
+                          color: _sharedRoomAskAi
+                              ? _accentColor
+                              : palette.textSecondary,
+                        ),
+                        label: Text(
+                          _sharedRoomAskAi
+                              ? (AppPreferencesController.instance.isEnglish
+                                  ? 'Ask Tobi (Team)'
+                                  : 'اسأل توبي مع الفريق')
+                              : (AppPreferencesController.instance.isEnglish
+                                  ? 'Team Note Only'
+                                  : 'رسالة للفريق فقط'),
+                          style: const TextStyle(fontSize: 11.2, height: 1.3),
+                        ),
+                        selected: !_sharedRoomAskAi,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        selectedColor: _accentColor.withValues(alpha: 0.2),
+                        side: BorderSide(color: palette.hairline),
+                        onSelected: (v) => setState(() => _sharedRoomAskAi = !v),
+                      )
+                    : null;
                 final voiceOrEnhanceBtn = _buildComposerVoiceOrEnhance();
                 final micBtn = IconButton(
                   tooltip: _isRecording
@@ -5308,6 +5253,8 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                           ? 'Record voice'
                           : 'تسجيل الصوت بالمايك'),
                   visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                   color: _isRecording
                       ? GeminiPalette.coralRed
                       : palette.textSecondary,
@@ -5316,7 +5263,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                     _isRecording
                         ? Icons.stop_circle_rounded
                         : Icons.mic_none_rounded,
-                    size: 22,
+                    size: 21,
                   ),
                 );
                 final sendBtn = IconButton.filled(
@@ -5330,37 +5277,42 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
                   onPressed: _savingMessage ? null : _sendMessage,
                   icon: const Icon(Icons.arrow_upward_rounded),
                 );
-                if (composerBox.maxWidth < 540) {
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      textField,
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          attachBtn,
-                          toolsBtn,
-                          voiceOrEnhanceBtn,
-                          micBtn,
-                          const Spacer(),
-                          sendBtn,
-                        ],
-                      ),
-                    ],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: textField),
-                    const SizedBox(width: 2),
-                    attachBtn,
-                    toolsBtn,
-                    voiceOrEnhanceBtn,
-                    micBtn,
-                    const SizedBox(width: 4),
-                    sendBtn,
+                    textField,
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                attachBtn,
+                                const SizedBox(width: 2),
+                                toolsBtn,
+                                const SizedBox(width: 6),
+                                modePill,
+                                const SizedBox(width: 6),
+                                _buildComposerMoreMenu(),
+                                if (teamAiPill != null) ...[
+                                  const SizedBox(width: 6),
+                                  teamAiPill,
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        voiceOrEnhanceBtn,
+                        micBtn,
+                        const SizedBox(width: 4),
+                        sendBtn,
+                      ],
+                    ),
                   ],
                 );
               },

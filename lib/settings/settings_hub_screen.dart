@@ -106,7 +106,7 @@ class _TobiSettingsHubState extends State<TobiSettingsHub> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeroBanner(palette, accent, prefs, rateLabel, voice),
+                  _buildHeroBanner(palette, accent, prefs),
                   const SizedBox(height: 14),
 
                   // 1. Appearance (Dark Mode / Light Mode)
@@ -420,128 +420,52 @@ class _TobiSettingsHubState extends State<TobiSettingsHub> {
     TobiSurfaceColors palette,
     Color accent,
     AppPreferencesController prefs,
-    String rateLabel,
-    VoiceOption voice,
   ) {
     final en = prefs.isEnglish;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: palette.isLight
-              ? [
-                  accent.withValues(alpha: 0.14),
-                  Colors.white,
-                  const Color(0xFFF4F7FE),
-                ]
-              : [
-                  accent.withValues(alpha: 0.16),
-                  palette.surface,
-                  palette.surface,
-                ],
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: palette.hairline.withValues(alpha: 0.85)),
-        boxShadow: palette.isLight
-            ? [
-                BoxShadow(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ]
-            : null,
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: palette.hairline.withValues(alpha: 0.75)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: accent.withValues(alpha: 0.35)),
-                ),
-                child: Icon(Icons.tune_rounded, color: accent, size: 23),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      en ? 'Settings' : 'الإعدادات',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      en
-                          ? 'Tap any section below to open its options'
-                          : 'انقر على أي قسم بالأسفل لفتح خياراته وتخصيص تطبيقك',
-                      style: TextStyle(
-                        color: palette.textMuted,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: accent.withValues(alpha: 0.32)),
+            ),
+            child: Icon(Icons.tune_rounded, color: accent, size: 21),
           ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _StatusSummaryPill(
-                icon: prefs.isLightMode
-                    ? Icons.light_mode_rounded
-                    : Icons.dark_mode_rounded,
-                label: prefs.isLightMode
-                    ? (en ? 'Light Mode' : 'الوضع الفاتح')
-                    : (en ? 'Dark Mode' : 'الوضع الداكن'),
-                palette: palette,
-                accent: accent,
-                onTap: () => _toggleSection('appearance'),
-              ),
-              _StatusSummaryPill(
-                icon: Icons.language_rounded,
-                label: en ? 'English' : 'العربية',
-                palette: palette,
-                accent: const Color(0xFF10B981),
-                onTap: () => _toggleSection('language'),
-              ),
-              _StatusSummaryPill(
-                icon: Icons.speed_rounded,
-                label: rateLabel,
-                palette: palette,
-                accent: const Color(0xFF38BDF8),
-                onTap: () => _toggleSection('display_rate'),
-              ),
-              _StatusSummaryPill(
-                icon: Icons.graphic_eq_rounded,
-                label: voice.localizedName(en),
-                palette: palette,
-                accent: const Color(0xFFEC4899),
-                onTap: () => _toggleSection('voice'),
-              ),
-              _StatusSummaryPill(
-                icon: Icons.font_download_rounded,
-                label: en ? prefs.englishFontFamily : prefs.arabicFontFamily,
-                palette: palette,
-                accent: const Color(0xFF38BDF8),
-                onTap: () => _toggleSection('fonts'),
-              ),
-            ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  en ? 'Settings' : 'الإعدادات',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  en
+                      ? 'Tap any section below to open its options'
+                      : 'اضغط على أي قسم بالأسفل لفتح إعداداته',
+                  style: TextStyle(
+                    color: palette.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1097,56 +1021,6 @@ class _SettingsAccordionCard extends StatelessWidget {
                 : const SizedBox.shrink(),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StatusSummaryPill extends StatelessWidget {
-  const _StatusSummaryPill({
-    required this.icon,
-    required this.label,
-    required this.palette,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final TobiSurfaceColors palette;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: palette.chipFill,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: palette.hairline.withValues(alpha: 0.75)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: accent),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 11.8,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

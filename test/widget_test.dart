@@ -22,6 +22,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('مرحباً بك، أنا توبي'), findsOneWidget);
+    expect(find.text('مساحة عملك الذكية المتكاملة'), findsNothing);
     expect(find.text('تعديل الصور'), findsNothing);
     expect(find.text('تعديل الفيديوهات'), findsNothing);
     expect(find.text('تعديل صور وفيديو'), findsNothing);

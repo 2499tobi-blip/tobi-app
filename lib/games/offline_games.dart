@@ -52,7 +52,7 @@ class OfflineGamesHubScreen extends StatefulWidget {
 
 class _OfflineGamesHubScreenState extends State<OfflineGamesHubScreen> {
   final Map<String, int> _highScores = {};
-  String _selectedCategory = 'all';
+  String? _openedCategory;
 
   late final List<OfflineGameDef> _games = [
     OfflineGameDef(
@@ -167,12 +167,10 @@ class _OfflineGamesHubScreenState extends State<OfflineGamesHubScreen> {
     ),
   ];
 
-  int get _totalBestScore =>
-      _highScores.values.fold<int>(0, (sum, value) => sum + value);
-
   List<OfflineGameDef> get _filteredGames {
-    if (_selectedCategory == 'all') return _games;
-    return _games.where((g) => g.category == _selectedCategory).toList();
+    final cat = _openedCategory ?? 'all';
+    if (cat == 'all') return _games;
+    return _games.where((g) => g.category == cat).toList();
   }
 
   @override
@@ -245,115 +243,252 @@ class _OfflineGamesHubScreenState extends State<OfflineGamesHubScreen> {
         final en = prefs.isEnglish;
         final palette = TobiSurfaceColors.of(prefs.isLightMode);
         final games = _filteredGames;
+        final accent = palette.resolveAccent(
+          widget.isOffline
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFF38BDF8),
+        );
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
 
-        final categories = [
-          ('all', en ? 'All Games' : 'الكل', Icons.apps_rounded),
-          ('strategy', en ? 'Strategy' : 'ذكاء وتخطيط', Icons.psychology_rounded),
-          ('memory', en ? 'Memory & Quiz' : 'ذاكرة ومعرفة', Icons.auto_awesome_rounded),
-          ('speed', en ? 'Speed & Reflex' : 'سرعة وتحدٍ', Icons.bolt_rounded),
+        final categoryDefs = [
+          (
+            id: 'daily',
+            title: en ? 'Daily Challenge & Sudoku 4×4' : 'التحدي اليومي وسودوكو 4×4',
+            sub: en ? 'Daily puzzle, Sudoku & badges' : 'تحدي اليوم، سودوكو، والإنجازات',
+            icon: Icons.emoji_events_rounded,
+            color: const Color(0xFFF59E0B),
+          ),
+          (
+            id: 'strategy',
+            title: en ? 'Strategy' : 'ألعاب الذكاء والتخطيط',
+            sub: en ? 'X-O, 2048, Sudoku, RPS' : 'إكس أو (X-O)، 2048، سودوكو، حجر ورقة مقص',
+            icon: Icons.psychology_rounded,
+            color: const Color(0xFF38BDF8),
+          ),
+          (
+            id: 'memory',
+            title: en ? 'Memory & Quiz' : 'ألعاب الذاكرة والمعرفة',
+            sub: en ? 'Memory Match, Number Challenge, Trivia' : 'تطابق الذاكرة، الأرقام، مسابقة المعرفة',
+            icon: Icons.auto_awesome_rounded,
+            color: const Color(0xFFA78BFA),
+          ),
+          (
+            id: 'speed',
+            title: en ? 'Speed & Reflex' : 'ألعاب السرعة والتحدي',
+            sub: en ? 'Nubian Snake, Star Catcher, Nile Paint' : 'الثعبان النوبي، صائد النجوم، تلوين النيل',
+            icon: Icons.bolt_rounded,
+            color: const Color(0xFF4ADE80),
+          ),
+          (
+            id: 'all',
+            title: en ? 'All Games (10)' : 'عرض جميع الألعاب (10)',
+            sub: en ? 'Browse every offline game' : 'تصفح كل الألعاب المتاحة أوفلاين',
+            icon: Icons.apps_rounded,
+            color: const Color(0xFFF472B6),
+          ),
         ];
+
+        final activeCategoryMeta = _openedCategory == null
+            ? null
+            : categoryDefs.firstWhere(
+                (c) => c.id == _openedCategory,
+                orElse: () => categoryDefs.last,
+              );
 
         final content = SafeArea(
           top: !widget.embedded,
           bottom: !widget.embedded,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1020),
+              constraints: const BoxConstraints(maxWidth: 920),
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
                   16,
-                  widget.embedded ? 16 : 16,
+                  16,
                   16,
                   widget.embedded ? 104 : 24,
                 ),
                 children: [
-                  _ArcadeHeroBanner(
-                    isOffline: widget.isOffline,
-                    isEnglish: en,
-                    palette: palette,
-                    gameCount: _games.length,
-                    totalBest: _totalBestScore,
-                    playedCount: _highScores.length,
-                  ),
-                  const SizedBox(height: 12),
-                  Builder(
-                    builder: (context) {
-                      final now = DateTime.now();
-                      final daySeed = now.year * 1000 + now.month * 40 + now.day;
-                      final dailyIdx = daySeed % _games.length;
-                      final dailyGame = _games[dailyIdx];
-                      return ArcadeExtrasBar(
-                        dailyGameTitle: dailyGame.localizedTitle(en),
-                        dailyGameIndex: dailyIdx,
-                        highScores: _highScores,
-                        onPlayDaily: () => _openGame(dailyGame),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 4),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                  if (_openedCategory == null) ...[
+                    Row(
                       children: [
-                        for (final cat in categories)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 8),
-                            child: _CategoryFilterPill(
-                              label: cat.$2,
-                              icon: cat.$3,
-                              selected: _selectedCategory == cat.$1,
-                              palette: palette,
-                              onTap: () =>
-                                  setState(() => _selectedCategory = cat.$1),
-                            ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (widget.embedded) ...[
+                                Text(
+                                  en
+                                      ? 'Tobi Offline Arcade (10 Games)'
+                                      : 'ألعاب توبي الأوفلاين (10 ألعاب)',
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                              Text(
+                                en
+                                    ? 'Tap a category to open games inside'
+                                    : 'اختر أي قسم لعرض ألعابه بالداخل',
+                                style: TextStyle(
+                                  color: palette.textMuted,
+                                  fontSize: 12.2,
+                                ),
+                              ),
+                            ],
                           ),
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: ActionChip(
-                            avatar: const Icon(Icons.grid_4x4_rounded, size: 15, color: Color(0xFF10B981)),
-                            label: Text(en ? 'Sudoku 4×4' : 'سودوكو 4×4', style: const TextStyle(fontSize: 11.5)),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const MiniSudokuScreen(),
+                        ),
+                        if (widget.isOffline)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Text(
+                              en ? 'Offline Ready' : 'جاهز أوفلاين',
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 11.2,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    for (final cat in categoryDefs) ...[
+                      _GamesHubTile(
+                        icon: cat.icon,
+                        accent: palette.resolveAccent(cat.color),
+                        title: cat.title,
+                        subtitle: cat.sub,
+                        palette: palette,
+                        isRtl: isRtl,
+                        onTap: () => setState(() => _openedCategory = cat.id),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ] else ...[
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () =>
+                              setState(() => _openedCategory = null),
+                          icon: Icon(
+                            isRtl
+                                ? Icons.arrow_forward_rounded
+                                : Icons.arrow_back_rounded,
+                            size: 18,
+                          ),
+                          label: Text(en ? 'Categories' : 'الفئات'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: accent,
+                            backgroundColor: accent.withValues(alpha: 0.12),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
                         ),
-                        ActionChip(
-                          avatar: const Icon(Icons.emoji_events_rounded, size: 15, color: Color(0xFFF59E0B)),
-                          label: Text(en ? 'Badges' : 'الإنجازات', style: const TextStyle(fontSize: 11.5)),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => showAchievementsSheet(context),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            activeCategoryMeta?.title ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 260,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                      mainAxisExtent: 174,
-                    ),
-                    itemCount: games.length,
-                    itemBuilder: (context, index) {
-                      final g = games[index];
-                      return _ArcadeGameCard(
-                        key: ValueKey('game_${g.id}_$_selectedCategory'),
-                        game: g,
-                        index: index,
-                        bestScore: _highScores[g.id],
-                        isEnglish: en,
+                    const SizedBox(height: 14),
+                    if (_openedCategory == 'daily') ...[
+                      Builder(
+                        builder: (context) {
+                          final now = DateTime.now();
+                          final daySeed =
+                              now.year * 1000 + now.month * 40 + now.day;
+                          final dailyIdx = daySeed % _games.length;
+                          final dailyGame = _games[dailyIdx];
+                          return ArcadeExtrasBar(
+                            dailyGameTitle: dailyGame.localizedTitle(en),
+                            dailyGameIndex: dailyIdx,
+                            highScores: _highScores,
+                            onPlayDaily: () => _openGame(dailyGame),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      _GamesHubTile(
+                        icon: Icons.grid_4x4_rounded,
+                        accent: const Color(0xFF10B981),
+                        title: en ? 'Sudoku 4×4' : 'سودوكو 4×4',
+                        subtitle: en
+                            ? 'Quick 4×4 logic grid puzzle'
+                            : 'ألغاز الأرقام السريعة بدون إنترنت',
                         palette: palette,
-                        onTap: () => _openGame(g),
-                      );
-                    },
-                  ),
+                        isRtl: isRtl,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const MiniSudokuScreen(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _GamesHubTile(
+                        icon: Icons.emoji_events_rounded,
+                        accent: const Color(0xFFF59E0B),
+                        title: en ? 'Badges' : 'الإنجازات',
+                        subtitle: en
+                            ? 'View your arcade trophies & milestones'
+                            : 'عرض أوسمة الإنجاز ونقاط الألعاب',
+                        palette: palette,
+                        isRtl: isRtl,
+                        onTap: () => showAchievementsSheet(context),
+                      ),
+                    ] else
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 260,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                          mainAxisExtent: 174,
+                        ),
+                        itemCount: games.length,
+                        itemBuilder: (context, index) {
+                          final g = games[index];
+                          return _ArcadeGameCard(
+                            key: ValueKey('game_${g.id}_$_openedCategory'),
+                            game: g,
+                            index: index,
+                            bestScore: _highScores[g.id],
+                            isEnglish: en,
+                            palette: palette,
+                            onTap: () => _openGame(g),
+                          );
+                        },
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -382,252 +517,88 @@ class _OfflineGamesHubScreenState extends State<OfflineGamesHubScreen> {
   }
 }
 
-class _ArcadeHeroBanner extends StatelessWidget {
-  const _ArcadeHeroBanner({
-    required this.isOffline,
-    required this.isEnglish,
-    required this.palette,
-    required this.gameCount,
-    required this.totalBest,
-    required this.playedCount,
-  });
-
-  final bool isOffline;
-  final bool isEnglish;
-  final TobiSurfaceColors palette;
-  final int gameCount;
-  final int totalBest;
-  final int playedCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = isOffline ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8);
-    final accent2 = const Color(0xFFA78BFA);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: palette.isLight
-              ? [
-                  const Color(0xFFEFF6FF),
-                  Colors.white,
-                  const Color(0xFFF5F3FF),
-                ]
-              : [
-                  const Color(0xFF132238),
-                  const Color(0xFF181B24),
-                  const Color(0xFF211635),
-                ],
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: palette.isLight
-              ? accent.withValues(alpha: 0.28)
-              : accent.withValues(alpha: 0.35),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: (palette.isLight ? const Color(0xFF0F172A) : accent)
-                .withValues(alpha: palette.isLight ? 0.06 : 0.14),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 14,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [accent, accent2],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(17),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.35),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  isOffline
-                      ? Icons.wifi_off_rounded
-                      : Icons.sports_esports_rounded,
-                  color: Colors.white,
-                  size: 27,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isEnglish ? 'Tobi Offline Arcade' : 'صالة ألعاب توبي الأوفلاين',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isOffline
-                            ? (isEnglish
-                                ? 'You are offline — all 10 games run smoothly without internet.'
-                                : 'أنت غير متصل حالياً — جميع الألعاب العشر تعمل بكفاءة دون إنترنت.')
-                            : (isEnglish
-                                ? '10 lightweight, fast games ready to play anytime, even offline.'
-                                : '10 ألعاب سريعة وممتعة جاهزة للعب في أي وقت، حتى دون اتصال بالإنترنت.'),
-                        style: TextStyle(
-                          color: palette.textMuted,
-                          fontSize: 12.6,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _StatBadge(
-                icon: Icons.emoji_events_rounded,
-                label: isEnglish ? 'Best: $totalBest' : 'المجموع: $totalBest',
-                color: const Color(0xFFF5B841),
-                palette: palette,
-              ),
-              _StatBadge(
-                icon: Icons.check_circle_rounded,
-                label: isEnglish
-                    ? '$playedCount/$gameCount Played'
-                    : 'لُعبت $playedCount/$gameCount',
-                color: const Color(0xFF4ADE80),
-                palette: palette,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatBadge extends StatelessWidget {
-  const _StatBadge({
+class _GamesHubTile extends StatelessWidget {
+  const _GamesHubTile({
     required this.icon,
-    required this.label,
-    required this.color,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
     required this.palette,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-  final TobiSurfaceColors palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final resolved = palette.resolveAccent(color);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-      decoration: BoxDecoration(
-        color: resolved.withValues(alpha: palette.isLight ? 0.12 : 0.16),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: resolved.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: resolved),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: resolved,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryFilterPill extends StatelessWidget {
-  const _CategoryFilterPill({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.palette,
+    required this.isRtl,
     required this.onTap,
   });
 
-  final String label;
   final IconData icon;
-  final bool selected;
+  final Color accent;
+  final String title;
+  final String subtitle;
   final TobiSurfaceColors palette;
+  final bool isRtl;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final accent = palette.resolveAccent(const Color(0xFF38BDF8));
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: palette.isLight ? 0.14 : 0.2)
-                : palette.surface,
-            borderRadius: BorderRadius.circular(999),
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: selected ? accent : palette.hairline,
-              width: selected ? 1.3 : 1.0,
+              color: palette.hairline.withValues(alpha: 0.72),
             ),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? accent : palette.textMuted,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? accent : palette.textSecondary,
-                  fontSize: 12.2,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: accent.withValues(alpha: 0.3)),
                 ),
+                child: Icon(icon, color: accent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textMuted,
+                        fontSize: 11.8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                isRtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                color: palette.textMuted,
+                size: 20,
               ),
             ],
           ),

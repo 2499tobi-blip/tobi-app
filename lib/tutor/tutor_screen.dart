@@ -22,7 +22,6 @@ import 'mistake_vault_sheet.dart';
 import 'pomodoro_focus_sheet.dart';
 import 'slide_deck_sheet.dart';
 import 'study_planner_sheet.dart';
-import 'study_progress.dart';
 import 'tutor_catalog.dart';
 import 'tutor_study_widgets.dart';
 
@@ -85,6 +84,8 @@ class TutorScreen extends StatefulWidget {
   State<TutorScreen> createState() => _TutorScreenState();
 }
 
+enum _TutorView { catalog, collegeMajors, workspace }
+
 class _TutorScreenState extends State<TutorScreen> {
   final _topicController = TextEditingController();
   final _topicFocusNode = FocusNode();
@@ -103,10 +104,12 @@ class _TutorScreenState extends State<TutorScreen> {
 
   // Stage ('beginner' = primary, 'intermediate' = secondary, 'advanced' = university)
   String _level = 'intermediate';
+  _TutorView _view = _TutorView.catalog;
   String _secondaryTrack = 'all'; // 'all' | 'scientific' | 'literary'
   String _secondarySubjectId = 'math';
   String _selectedFacultyId = 'all';
   String _selectedMajorId = 'cs';
+  bool _useManualPrimary = false;
   String _explainStyle = 'step_by_step';
   int _quizQuestionCount = 10;
   int _flashcardCount = 8;
@@ -122,7 +125,6 @@ class _TutorScreenState extends State<TutorScreen> {
   // Tutor Pro state (#6, #8, #9)
   StudyStatsData? _studyStats;
   bool _loadingPodcast = false;
-  bool _showProTools = false;
   AudioOverviewData? _audioOverview;
 
   // "Explain more" follow-up states
@@ -1366,342 +1368,6 @@ class _TutorScreenState extends State<TutorScreen> {
     );
   }
 
-  Widget _buildSecondaryCatalog() {
-    final en = _en;
-    final subjects = TutorCatalog.secondarySubjectsForTrack(_secondaryTrack);
-    final activeSubject = _activeSecondarySubject;
-    final accent = activeSubject.accent;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.category_rounded, size: 16, color: accent),
-                const SizedBox(width: 6),
-                Text(
-                  en ? 'Choose Subject:' : 'اختر المادة:',
-                  style: const TextStyle(
-                    color: GeminiPalette.textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: GeminiPalette.canvas,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: GeminiPalette.hairline.withValues(alpha: 0.65),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final tr in TutorCatalog.secondaryTracks)
-                      _CompactTrackButton(
-                        label: TutorCatalog.trackLabel(tr.$1, en),
-                        selected: _secondaryTrack == tr.$1,
-                        accent: accent,
-                        onTap: () {
-                          setState(() {
-                            _secondaryTrack = tr.$1;
-                            final allowed =
-                                TutorCatalog.secondarySubjectsForTrack(tr.$1);
-                            if (!allowed
-                                .any((s) => s.id == _secondarySubjectId)) {
-                              _secondarySubjectId = allowed.first.id;
-                            }
-                          });
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cols = constraints.maxWidth >= 660
-                ? 4
-                : (constraints.maxWidth >= 420 ? 3 : 2);
-            final spacing = 8.0;
-            final tileWidth =
-                (constraints.maxWidth - (spacing * (cols - 1))) / cols;
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: [
-                for (final item in subjects)
-                  SizedBox(
-                    width: tileWidth,
-                    child: _SubjectCardTile(
-                      label: TutorCatalog.subjectLabel(item, en),
-                      icon: item.icon,
-                      accent: item.accent,
-                      selected: activeSubject.id == item.id,
-                      onTap: () =>
-                          setState(() => _secondarySubjectId = item.id),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUniversityCatalog() {
-    final en = _en;
-    final accent = _activeAccent;
-    final filtered = TutorCatalog.filterUniversityMajors(
-      facultyId: _selectedFacultyId,
-      query: _majorSearchController.text,
-      english: en,
-    );
-    final hasCustom = _customMajorController.text.trim().isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.account_balance_rounded, size: 16, color: accent),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                en ? 'University Majors Catalog:' : 'كتالوج تخصصات الجامعة:',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: GeminiPalette.textSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                en ? '${filtered.length} majors' : '${filtered.length} تخصص',
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _majorSearchController,
-          style: const TextStyle(
-            color: GeminiPalette.textPrimary,
-            fontSize: 13.5,
-          ),
-          decoration: InputDecoration(
-            hintText: en
-                ? 'Search your major (Medicine, Engineering, Software, Law...)'
-                : 'ابحث عن تخصصك الجامعي (طب، هندسة، برمجيات، قانون...)',
-            hintStyle: const TextStyle(
-              color: GeminiPalette.textMuted,
-              fontSize: 12.5,
-            ),
-            prefixIcon: const Icon(
-              Icons.search_rounded,
-              color: GeminiPalette.textMuted,
-              size: 19,
-            ),
-            suffixIcon: _majorSearchController.text.isNotEmpty
-                ? IconButton(
-                    tooltip: en ? 'Clear search' : 'مسح البحث',
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: GeminiPalette.textMuted,
-                    ),
-                    onPressed: () => _majorSearchController.clear(),
-                  )
-                : null,
-            filled: true,
-            fillColor: GeminiPalette.canvas,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(
-                color: GeminiPalette.hairline.withValues(alpha: 0.72),
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(
-                color: GeminiPalette.hairline.withValues(alpha: 0.72),
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: accent, width: 1.2),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final fac in TutorCatalog.universityFaculties) ...[
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: _MiniSelectPill(
-                    label: TutorCatalog.facultyLabel(fac, en),
-                    icon: fac.icon,
-                    selected: _selectedFacultyId == fac.id,
-                    accent: fac.accent,
-                    onTap: () => setState(() => _selectedFacultyId = fac.id),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Container(
-          constraints: const BoxConstraints(maxHeight: 215),
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: GeminiPalette.canvas.withValues(alpha: 0.65),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: GeminiPalette.hairline.withValues(alpha: 0.6),
-            ),
-          ),
-          child: filtered.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      en
-                          ? 'No matching major found — type your major manually below.'
-                          : 'لا يوجد تخصص مطابق — يمكنك كتابة تخصصك يدوياً أدناه.',
-                      style: const TextStyle(
-                        color: GeminiPalette.textMuted,
-                        fontSize: 12.5,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final cols = constraints.maxWidth >= 600
-                          ? 3
-                          : (constraints.maxWidth >= 360 ? 2 : 1);
-                      final spacing = 8.0;
-                      final itemW =
-                          (constraints.maxWidth - (spacing * (cols - 1))) /
-                              cols;
-                      return Wrap(
-                        spacing: spacing,
-                        runSpacing: spacing,
-                        children: [
-                          for (final major in filtered)
-                            SizedBox(
-                              width: itemW,
-                              child: _SubjectCardTile(
-                                label: TutorCatalog.majorLabel(major, en),
-                                subtitle: TutorCatalog.facultyLabelById(
-                                    major.facultyId, en),
-                                icon: major.icon,
-                                accent: major.accent,
-                                selected:
-                                    !hasCustom && _selectedMajorId == major.id,
-                                onTap: () => setState(() {
-                                  _selectedMajorId = major.id;
-                                  _customMajorController.clear();
-                                }),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _customMajorController,
-          style: const TextStyle(
-            color: GeminiPalette.textPrimary,
-            fontSize: 13,
-          ),
-          decoration: InputDecoration(
-            hintText: en
-                ? 'Major not listed? Type it manually here...'
-                : 'تخصص غير موجود في الكتالوج؟ اكتبه هنا يدوياً...',
-            hintStyle: const TextStyle(
-              color: GeminiPalette.textMuted,
-              fontSize: 12.2,
-            ),
-            prefixIcon: const Icon(
-              Icons.add_circle_outline_rounded,
-              color: GeminiPalette.textMuted,
-              size: 18,
-            ),
-            suffixIcon: hasCustom
-                ? IconButton(
-                    tooltip: en ? 'Clear custom major' : 'مسح التخصص اليدوي',
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 17,
-                      color: GeminiPalette.textMuted,
-                    ),
-                    onPressed: () => _customMajorController.clear(),
-                  )
-                : null,
-            filled: true,
-            fillColor: GeminiPalette.canvas,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: GeminiPalette.hairline.withValues(alpha: 0.65),
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: GeminiPalette.hairline.withValues(alpha: 0.65),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildRagPanel() {
     final en = _en;
     final accent = _activeAccent;
@@ -2437,210 +2103,530 @@ class _TutorScreenState extends State<TutorScreen> {
     List<Map<String, dynamic>> phrases,
     Color accent,
   ) {
-
-    final content = SafeArea(
+    return SafeArea(
       top: !widget.embedded,
       bottom: !widget.embedded,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 840),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              widget.embedded ? 18 : 14,
-              18,
-              widget.embedded ? 104 : 28,
-            ),
-            children: [
-              if (widget.embedded) ...[
-                _buildHeader(),
-                const SizedBox(height: 10),
-              ],
-              StudyProgressBar(
-                stats: _studyStats,
-                accent: accent,
-                onOpenMistakeVault: () async {
-                  await showMistakeVaultSheet(context);
-                  _refreshStudyStats();
-                },
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: _view == _TutorView.workspace
+                ? _buildTutorWorkspaceView(
+                    context, en, lesson, steps, phrases, accent)
+                : _view == _TutorView.collegeMajors
+                    ? _buildCollegeMajorsView(en, accent)
+                    : _buildTutorCatalogHub(context, en, accent),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTutorCatalogHub(
+    BuildContext context,
+    bool en,
+    Color accent,
+  ) {
+    final faculties = TutorCatalog.universityFaculties
+        .where((f) => f.id != 'all')
+        .toList(growable: false);
+    final subjects = TutorCatalog.secondarySubjectsForTrack(_secondaryTrack);
+
+    return ListView(
+      key: const ValueKey('tutor_catalog_hub'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 16 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        if (widget.embedded) ...[
+          _buildHeader(),
+          const SizedBox(height: 14),
+        ],
+        _buildStageSegmentedBar(),
+        const SizedBox(height: 14),
+        if (_level == 'advanced') ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              en ? 'Choose Your College / Field' : 'اختر الكلية أو المجال الدراسي',
+              style: const TextStyle(
+                color: GeminiPalette.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(height: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => setState(() => _showProTools = !_showProTools),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: accent.withValues(alpha: _showProTools ? 0.55 : 0.28),
-                    ),
-                    color: accent.withValues(alpha: _showProTools ? 0.10 : 0.04),
+            ),
+          ),
+          for (final fac in faculties) ...[
+            _TutorNavTile(
+              icon: fac.icon,
+              accent: fac.accent,
+              title: TutorCatalog.facultyLabel(fac, en),
+              subtitle: en
+                  ? '${TutorCatalog.filterUniversityMajors(facultyId: fac.id, query: '', english: en).length} majors'
+                  : '${TutorCatalog.filterUniversityMajors(facultyId: fac.id, query: '', english: en).length} تخصصات — اضغط للفتح',
+              onTap: () => setState(() {
+                _selectedFacultyId = fac.id;
+                _majorSearchController.clear();
+                _view = _TutorView.collegeMajors;
+              }),
+            ),
+            const SizedBox(height: 8),
+          ],
+          _TutorNavTile(
+            icon: Icons.apps_rounded,
+            accent: accent,
+            title: en ? 'Search All University Majors' : 'تصفح أو ابحث في جميع التخصصات',
+            subtitle: en
+                ? '${TutorCatalog.universityMajors.length} majors catalog'
+                : '${TutorCatalog.universityMajors.length} تخصصاً جامعياً',
+            onTap: () => setState(() {
+              _selectedFacultyId = 'all';
+              _majorSearchController.clear();
+              _view = _TutorView.collegeMajors;
+            }),
+          ),
+        ] else if (_level == 'intermediate') ...[
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final tr in TutorCatalog.secondaryTracks) ...[
+                  _MiniSelectPill(
+                    label: TutorCatalog.trackLabel(tr.$1, en),
+                    icon: tr.$3,
+                    selected: _secondaryTrack == tr.$1,
+                    accent: accent,
+                    onTap: () => setState(() => _secondaryTrack = tr.$1),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.auto_awesome_mosaic_rounded, size: 17, color: accent),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _en ? 'Advanced study tools' : 'أدوات الدراسة المتقدمة',
-                          style: TextStyle(
-                            color: accent,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        _en ? '7 tools' : '7 أدوات',
-                        style: const TextStyle(fontSize: 11, color: GeminiPalette.textMuted),
-                      ),
-                      const SizedBox(width: 4),
-                      AnimatedRotation(
-                        turns: _showProTools ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 220),
-                        child: Icon(Icons.expand_more_rounded, size: 20, color: accent),
-                      ),
-                    ],
-                  ),
+                  const SizedBox(width: 6),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (final sub in subjects) ...[
+            _TutorNavTile(
+              icon: sub.icon,
+              accent: sub.accent,
+              title: TutorCatalog.subjectLabel(sub, en),
+              subtitle: en ? 'Tap to study & quiz' : 'اضغط لفتح الشرح والاختبار',
+              onTap: () => setState(() {
+                _secondarySubjectId = sub.id;
+                _view = _TutorView.workspace;
+              }),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ] else ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              en ? 'Choose School Subject' : 'اختر المادة الدراسية',
+              style: const TextStyle(
+                color: GeminiPalette.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          for (final s in TutorCatalog.primarySubjectSuggestions) ...[
+            _TutorNavTile(
+              icon: Icons.menu_book_rounded,
+              accent: accent,
+              title: TutorCatalog.primarySuggestionLabel(s, en),
+              subtitle: en ? 'Primary study session' : 'اضغط لبدء المذاكرة والتمارين',
+              onTap: () => setState(() {
+                _useManualPrimary = false;
+                _primarySubjectController.text = s;
+                _view = _TutorView.workspace;
+              }),
+            ),
+            const SizedBox(height: 8),
+          ],
+          _TutorNavTile(
+            icon: Icons.edit_rounded,
+            accent: const Color(0xFF38BDF8),
+            title: en ? 'Other Subject (Type Manually)' : 'مادة أخرى (إدخال يدوي)',
+            subtitle: en ? 'Write any subject name inside' : 'أدخل اسم المادة بالداخل',
+            onTap: () => setState(() {
+              _useManualPrimary = true;
+              _primarySubjectController.clear();
+              _view = _TutorView.workspace;
+            }),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Divider(height: 1, color: GeminiPalette.hairline.withValues(alpha: 0.45)),
+        const SizedBox(height: 12),
+        _TutorNavTile(
+          icon: Icons.upload_file_rounded,
+          accent: const Color(0xFF38BDF8),
+          title: en ? 'Study From Your File (PDF • RAG)' : 'المذاكرة من ملفك (PDF • RAG)',
+          subtitle: _activeRagDoc != null
+              ? '${_activeRagDoc!['filename']}'
+              : (en ? 'Upload PDF or notes up to 100 MB' : 'ارفع ملفاً للأسئلة والاختبار عليه'),
+          onTap: () => setState(() => _view = _TutorView.workspace),
+        ),
+        const SizedBox(height: 8),
+        _TutorNavTile(
+          icon: Icons.auto_awesome_mosaic_rounded,
+          accent: const Color(0xFFA78BFA),
+          title: en ? 'Advanced Study Tools (7)' : 'أدوات الدراسة المتقدمة (7 أدوات)',
+          subtitle: en ? 'Mind Map, Slides, Feynman, Pomodoro...' : 'خريطة ذهنية، عروض، فاينمان، بومودورو...',
+          onTap: () => _openProToolsSheet(context, en, accent),
+        ),
+        const SizedBox(height: 8),
+        _TutorNavTile(
+          icon: Icons.emoji_events_rounded,
+          accent: const Color(0xFFF59E0B),
+          title: en ? 'Progress & Mistake Vault' : 'تقدمك وبنك الأخطاء',
+          subtitle: _studyStats != null
+              ? (en
+                  ? '${_studyStats!.xp} XP • ${_studyStats!.streakDays}d streak'
+                  : '${_studyStats!.xp} XP • سلسلة ${_studyStats!.streakDays} يوم')
+              : (en ? 'Review saved mistakes & XP' : 'مراجعة الأخطاء ونقاط الخبرة'),
+          onTap: () async {
+            await showMistakeVaultSheet(context);
+            _refreshStudyStats();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCollegeMajorsView(bool en, Color accent) {
+    final filtered = TutorCatalog.filterUniversityMajors(
+      facultyId: _selectedFacultyId,
+      query: _majorSearchController.text,
+      english: en,
+    );
+    final facultyTitle = _selectedFacultyId == 'all'
+        ? (en ? 'All University Majors' : 'جميع تخصصات الجامعة')
+        : TutorCatalog.facultyLabelById(_selectedFacultyId, en);
+
+    return ListView(
+      key: ValueKey('college_$_selectedFacultyId'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 14 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => setState(() => _view = _TutorView.catalog),
+              style: FilledButton.styleFrom(
+                backgroundColor: GeminiPalette.surfaceHigh,
+                foregroundColor: GeminiPalette.textPrimary,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(
+                en ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(en ? 'Colleges' : 'الكليات'),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                facultyTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: accent,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: !_showProTools
-                    ? const SizedBox(width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _majorSearchController,
+          style: const TextStyle(color: GeminiPalette.textPrimary, fontSize: 13.5),
+          decoration: InputDecoration(
+            hintText: en
+                ? 'Search major...'
+                : 'ابحث عن تخصصك داخل $facultyTitle...',
+            prefixIcon: const Icon(Icons.search_rounded, size: 19),
+            filled: true,
+            fillColor: GeminiPalette.surface,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final major in filtered) ...[
+          _TutorNavTile(
+            icon: major.icon,
+            accent: major.accent,
+            title: TutorCatalog.majorLabel(major, en),
+            subtitle: TutorCatalog.facultyLabelById(major.facultyId, en),
+            onTap: () => setState(() {
+              _selectedMajorId = major.id;
+              _selectedFacultyId = major.facultyId;
+              _customMajorController.clear();
+              _view = _TutorView.workspace;
+            }),
+          ),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 6),
+        TextField(
+          controller: _customMajorController,
+          style: const TextStyle(color: GeminiPalette.textPrimary, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: en
+                ? 'Other major? Type & press Enter...'
+                : 'تخصص غير موجود؟ اكتبه هنا واضغط إدخال...',
+            prefixIcon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            suffixIcon: _customMajorController.text.trim().isNotEmpty
+                ? IconButton(
+                    icon: Icon(Icons.arrow_forward_rounded, color: accent),
+                    onPressed: () => setState(() => _view = _TutorView.workspace),
+                  )
+                : null,
+            filled: true,
+            fillColor: GeminiPalette.surface,
+          ),
+          onSubmitted: (val) {
+            if (val.trim().isNotEmpty) {
+              setState(() => _view = _TutorView.workspace);
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openProToolsSheet(
+    BuildContext context,
+    bool en,
+    Color accent,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: GeminiPalette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Directionality(
+        textDirection: en ? TextDirection.ltr : TextDirection.rtl,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.account_tree_rounded, size: 15, color: Color(0xFF10B981)),
-                    label: Text(_en ? 'Mind Map' : 'خريطة ذهنية', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showMindMapSheet(
-                      context,
-                      initialTopic: _topicController.text.trim(),
-                      lessonContext: _currentLessonContext(),
-                      ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
+                  Text(
+                    en ? 'Advanced Study Tools' : 'أدوات الدراسة المتقدمة',
+                    style: const TextStyle(
+                      color: GeminiPalette.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  ActionChip(
-                    avatar: const Icon(Icons.slideshow_rounded, size: 15, color: Color(0xFF818CF8)),
-                    label: Text(_en ? 'Slide Deck' : 'عرض تقديمي', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showSlideDeckSheet(
-                      context,
-                      initialTopic: _topicController.text.trim(),
-                      lessonContext: _currentLessonContext(),
-                      ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
-                    ),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.psychology_rounded, size: 15, color: Color(0xFFF59E0B)),
-                    label: Text(_en ? 'Feynman' : 'شرح فاينمان', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showFeynmanSheet(
-                      context,
-                      initialTopic: _topicController.text.trim(),
-                    ),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.article_rounded, size: 15, color: Color(0xFF14B8A6)),
-                    label: Text(_en ? 'Cheat Sheet' : 'ورقة مراجعة', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showCheatSheetDialog(
-                      context,
-                      initialTopic: _topicController.text.trim(),
-                      lessonContext: _currentLessonContext(),
-                      ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
-                    ),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.timer_rounded, size: 15, color: Color(0xFFF43F5E)),
-                    label: Text(_en ? 'Pomodoro' : 'بومودورو', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showPomodoroFocusSheet(context),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.show_chart_rounded, size: 15, color: Color(0xFF0EA5E9)),
-                    label: Text(_en ? 'Graph Calc' : 'حاسبة ورسوم', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showGraphingCalculatorSheet(context),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.calendar_month_rounded, size: 15, color: Color(0xFF38BDF8)),
-                    label: Text(_en ? 'Study Plan' : 'جدول المذاكرة', style: const TextStyle(fontSize: 12, height: 1.35)),
-                    onPressed: () => showStudyPlannerSheet(context),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.account_tree_rounded, size: 16, color: Color(0xFF10B981)),
+                        label: Text(en ? 'Mind Map' : 'خريطة ذهنية'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showMindMapSheet(
+                            context,
+                            initialTopic: _topicController.text.trim(),
+                            lessonContext: _currentLessonContext(),
+                            ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
+                          );
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.slideshow_rounded, size: 16, color: Color(0xFF818CF8)),
+                        label: Text(en ? 'Slide Deck' : 'عرض تقديمي'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showSlideDeckSheet(
+                            context,
+                            initialTopic: _topicController.text.trim(),
+                            lessonContext: _currentLessonContext(),
+                            ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
+                          );
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.psychology_rounded, size: 16, color: Color(0xFFF59E0B)),
+                        label: Text(en ? 'Feynman' : 'شرح فاينمان'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showFeynmanSheet(
+                            context,
+                            initialTopic: _topicController.text.trim(),
+                          );
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.article_rounded, size: 16, color: Color(0xFF14B8A6)),
+                        label: Text(en ? 'Cheat Sheet' : 'ورقة مراجعة'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showCheatSheetDialog(
+                            context,
+                            initialTopic: _topicController.text.trim(),
+                            lessonContext: _currentLessonContext(),
+                            ragDocId: '${_activeRagDoc?['doc_id'] ?? ''}',
+                          );
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.timer_rounded, size: 16, color: Color(0xFFF43F5E)),
+                        label: Text(en ? 'Pomodoro' : 'بومودورو'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showPomodoroFocusSheet(context);
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.show_chart_rounded, size: 16, color: Color(0xFF0EA5E9)),
+                        label: Text(en ? 'Graph Calc' : 'حاسبة ورسوم'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showGraphingCalculatorSheet(context);
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF38BDF8)),
+                        label: Text(en ? 'Study Plan' : 'جدول المذاكرة'),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          showStudyPlannerSheet(context);
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
-                      ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTutorWorkspaceView(
+    BuildContext context,
+    bool en,
+    Map<String, dynamic>? lesson,
+    List<Map<String, dynamic>> steps,
+    List<Map<String, dynamic>> phrases,
+    Color accent,
+  ) {
+    return ListView(
+      key: ValueKey('tutor_workspace_$_effectiveSubjectLabel'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 14 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => setState(() {
+                _view = _level == 'advanced'
+                    ? _TutorView.collegeMajors
+                    : _TutorView.catalog;
+              }),
+              style: FilledButton.styleFrom(
+                backgroundColor: GeminiPalette.surfaceHigh,
+                foregroundColor: GeminiPalette.textPrimary,
+                visualDensity: VisualDensity.compact,
               ),
+              icon: Icon(
+                en ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(
+                _level == 'advanced'
+                    ? (en ? 'Majors' : 'التخصصات')
+                    : (en ? 'Subjects' : 'المواد'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '$_effectiveStageName • $_effectiveSubjectLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: accent,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: en ? 'Advanced study tools' : 'أدوات الدراسة المتقدمة',
+              onPressed: () => _openProToolsSheet(context, en, accent),
+              icon: Icon(Icons.auto_awesome_mosaic_rounded, color: accent),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                accent.withValues(alpha: 0.06),
+                GeminiPalette.surface,
+                GeminiPalette.surface,
+              ],
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: GeminiPalette.hairline.withValues(alpha: 0.72),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_level == 'beginner' && _useManualPrimary) ...[
+                _buildPrimaryManualSubjectInput(),
+                const SizedBox(height: 12),
+              ],
+              _buildComposerCard(),
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      accent.withValues(alpha: 0.06),
-                      GeminiPalette.surface,
-                      GeminiPalette.surface,
-                    ],
-                    begin: Alignment.topRight,
-                    end: Alignment.bottomLeft,
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: GeminiPalette.hairline.withValues(alpha: 0.72),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.24),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                      Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Educational Stage:'
-                            : 'المرحلة التعليمية:',
-                        style: const TextStyle(
-                          color: GeminiPalette.textSecondary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                    _buildStageSegmentedBar(),
-                    const SizedBox(height: 14),
-                    if (_level == 'beginner')
-                      _buildPrimaryManualSubjectInput()
-                    else if (_level == 'advanced')
-                      _buildUniversityCatalog()
-                    else
-                      _buildSecondaryCatalog(),
-                    const SizedBox(height: 14),
-                    _buildRagPanel(),
-                    const SizedBox(height: 12),
-                    _buildExplainStylesBar(),
-                    const SizedBox(height: 12),
-                    _buildComposerCard(),
-                    const SizedBox(height: 10),
-                    _buildStudyCountsBar(),
-                    const SizedBox(height: 12),
-                    _buildActionBar(),
-                    const SizedBox(height: 14),
-                    Divider(
-                      height: 1,
-                      color: GeminiPalette.hairline.withValues(alpha: 0.45),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildQuickTopics(),
-                  ],
-                ),
+              _buildExplainStylesBar(),
+              const SizedBox(height: 12),
+              _buildRagPanel(),
+              const SizedBox(height: 10),
+              _buildStudyCountsBar(),
+              const SizedBox(height: 12),
+              _buildActionBar(),
+              const SizedBox(height: 14),
+              Divider(
+                height: 1,
+                color: GeminiPalette.hairline.withValues(alpha: 0.45),
               ),
+              const SizedBox(height: 12),
+              _buildQuickTopics(),
+            ],
+          ),
+        ),
               if (_lesson != null || _quiz != null || _flashcardDeck != null) ...[
                 const SizedBox(height: 14),
                 _buildResultJumpBar(),
@@ -3372,11 +3358,7 @@ class _TutorScreenState extends State<TutorScreen> {
                 ),
               ],
             ],
-          ),
-        ),
-      ),
     );
-    return content;
   }
 }
 
@@ -3444,141 +3426,85 @@ class _SegmentPillButton extends StatelessWidget {
   }
 }
 
-class _CompactTrackButton extends StatelessWidget {
-  const _CompactTrackButton({
-    required this.label,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: 0.2)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? accent : GeminiPalette.textMuted,
-              fontSize: 11.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SubjectCardTile extends StatelessWidget {
-  const _SubjectCardTile({
-    required this.label,
+class _TutorNavTile extends StatelessWidget {
+  const _TutorNavTile({
     required this.icon,
     required this.accent,
-    required this.selected,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
-    this.subtitle,
   });
 
-  final String label;
-  final String? subtitle;
   final IconData icon;
   final Color accent;
-  final bool selected;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bg = selected
-        ? accent.withValues(alpha: 0.14)
-        : GeminiPalette.surfaceHigh.withValues(alpha: 0.55);
-    final borderColor = selected
-        ? accent.withValues(alpha: 0.85)
-        : GeminiPalette.hairline.withValues(alpha: 0.55);
-
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 170),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(14),
+            color: GeminiPalette.surface.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: borderColor,
-              width: selected ? 1.35 : 1.0,
+              color: GeminiPalette.hairline.withValues(alpha: 0.55),
             ),
           ),
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  color: selected
-                      ? accent.withValues(alpha: 0.22)
-                      : GeminiPalette.canvas.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(10),
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: accent.withValues(alpha: 0.28)),
                 ),
-                child: Icon(
-                  icon,
-                  size: 17,
-                  color: selected ? accent : GeminiPalette.textSecondary,
-                ),
+                child: Icon(icon, size: 20, color: accent),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      label,
-                      maxLines: 2,
+                      title,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected
-                            ? GeminiPalette.textPrimary
-                            : GeminiPalette.textSecondary,
-                        fontSize: 12,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w600,
-                        height: 1.2,
+                      style: const TextStyle(
+                        color: GeminiPalette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
-                      Text(
-                        subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: GeminiPalette.textMuted,
-                          fontSize: 10.5,
-                        ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: GeminiPalette.textMuted,
+                        fontSize: 11.8,
                       ),
+                    ),
                   ],
                 ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                isRtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                size: 20,
+                color: GeminiPalette.textMuted,
               ),
             ],
           ),

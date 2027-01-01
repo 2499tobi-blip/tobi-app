@@ -60,10 +60,18 @@ void main() {
 
     await tester.tap(find.text('الأستاذ'));
     await tester.pumpAndSettle();
-    expect(find.text('اختر المادة:'), findsOneWidget);
+    expect(find.text('رياضيات'), findsOneWidget);
+    expect(find.text('أسلوب الشرح:'), findsNothing);
+    await tester.tap(find.text('رياضيات'));
+    await tester.pumpAndSettle();
+    expect(find.text('أسلوب الشرح:'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('الألعاب'));
+    await tester.pumpAndSettle();
+    expect(find.text('ألعاب الذكاء والتخطيط'), findsOneWidget);
+    expect(find.text('1. إكس أو (X-O)'), findsNothing);
+    await tester.tap(find.text('ألعاب الذكاء والتخطيط'));
     await tester.pumpAndSettle();
     expect(find.text('1. إكس أو (X-O)'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -384,24 +392,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('ألعاب توبي الأوفلاين (10 ألعاب)'), findsOneWidget);
-    expect(
-      find.text('أنت غير متصل حالياً — جميع الألعاب العشر تعمل بكفاءة دون إنترنت.'),
-      findsOneWidget,
-    );
+    expect(find.text('جاهز أوفلاين'), findsOneWidget);
+    expect(find.text('ألعاب الذكاء والتخطيط'), findsOneWidget);
+    expect(find.text('1. إكس أو (X-O)'), findsNothing);
+
+    await tester.tap(find.text('ألعاب الذكاء والتخطيط'));
+    await tester.pumpAndSettle();
     expect(find.text('1. إكس أو (X-O)'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('10. مسابقة المعرفة'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.text('الفئات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ألعاب الذاكرة والمعرفة'));
+    await tester.pumpAndSettle();
     expect(find.text('10. مسابقة المعرفة'), findsOneWidget);
 
-    await tester.scrollUntilVisible(
-      find.text('1. إكس أو (X-O)'),
-      -200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.text('الفئات'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ألعاب الذكاء والتخطيط'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('1. إكس أو (X-O)'));
     await tester.pumpAndSettle();
     expect(find.text('1. إكس أو (X-O)'), findsOneWidget);
@@ -480,22 +488,43 @@ void main() {
     expect(find.text('أحياء'), findsOneWidget);
     expect(find.text('المسار العلمي'), findsOneWidget);
     expect(find.text('المسار الأدبي'), findsOneWidget);
+    expect(find.text('حل المعادلة 2x + 6 = 14 خطوة بخطوة'), findsNothing);
 
+    await tester.tap(find.text('رياضيات'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('حل المعادلة 2x + 6 = 14 خطوة بخطوة'));
     await tester.tap(find.text('حل المعادلة 2x + 6 = 14 خطوة بخطوة'));
     await tester.pumpAndSettle();
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'حل المعادلة 2x + 6 = 14 خطوة بخطوة');
 
+    await tester.tap(find.text('المواد'));
+    await tester.pumpAndSettle();
+
     // Switch to Primary -> manual subject entry
     await tester.tap(find.text('ابتدائي / أساس'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('مادة أخرى (إدخال يدوي)'));
+    await tester.tap(find.text('مادة أخرى (إدخال يدوي)'));
+    await tester.pumpAndSettle();
     expect(find.text('أدخل المادة الدراسية يدوياً (ابتدائي):'), findsOneWidget);
 
-    // Switch to University -> searchable specialization catalog
+    await tester.tap(find.text('المواد'));
+    await tester.pumpAndSettle();
+
+    // Switch to University -> tap college -> searchable majors inside
     await tester.tap(find.text('جامعي'));
     await tester.pumpAndSettle();
-    expect(find.text('كتالوج تخصصات الجامعة:'), findsOneWidget);
+    expect(find.text('اختر الكلية أو المجال الدراسي'), findsOneWidget);
+    await tester.tap(find.text('الطب والصحية'));
+    await tester.pumpAndSettle();
     expect(find.text('الطب البشري والجراحة'), findsOneWidget);
+    await tester.tap(find.text('الكليات'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('الحاسوب والتقنية'));
+    await tester.tap(find.text('الحاسوب والتقنية'));
+    await tester.pumpAndSettle();
     expect(find.text('هندسة البرمجيات'), findsOneWidget);
   });
 
@@ -1544,10 +1573,15 @@ void main() {
     // Verify all other tabs render in English
     await tester.tap(find.text('Tutor'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose Subject:'), findsOneWidget);
+    expect(find.text('Secondary'), findsOneWidget);
+    expect(find.text('University'), findsOneWidget);
+    expect(find.text('Mathematics'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Games'));
+    await tester.pumpAndSettle();
+    expect(find.text('Strategy'), findsOneWidget);
+    await tester.tap(find.text('Strategy'));
     await tester.pumpAndSettle();
     expect(find.text('1. Tic-Tac-Toe (X-O)'), findsOneWidget);
     expect(tester.takeException(), isNull);
