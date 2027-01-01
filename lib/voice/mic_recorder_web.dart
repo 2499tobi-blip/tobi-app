@@ -124,7 +124,7 @@ extension type _JsAnalyserNode._(JSObject _) implements _JsAudioNode {
   external void getByteTimeDomainData(JSUint8Array array);
 }
 
-class _WebMicRecorder implements MicRecorder {
+class _WebMicRecorder implements SnapshotMicRecorder {
   _JsMediaStream? _stream;
   _JsMediaRecorder? _recorder;
   _JsAudioContext? _audioContext;
@@ -156,13 +156,8 @@ class _WebMicRecorder implements MicRecorder {
     _priorSpeechText = '';
     _speechTranscript = '';
 
-    // 1) Start live Web Speech Recognition immediately for word-by-word real-time typing
-    var liveStarted = false;
-    if (_speechRecognitionCtor != null || _webkitSpeechRecognitionCtor != null) {
-      liveStarted = _tryStartLiveSpeech(languageHint);
-    }
-
-    // 2) Start MediaRecorder + AudioContext VU meter cleanly (backup + live wave bars)
+    // 1) Try MediaRecorder + AudioContext VU meter FIRST so Web Speech never
+    // steals or collides with hardware mic ownership on Android Chrome.
     final mediaDevices = _navigator?.mediaDevices;
     if (mediaDevices != null) {
       try {
@@ -174,7 +169,6 @@ class _WebMicRecorder implements MicRecorder {
               'noiseSuppression': true,
               'autoGainControl': true,
               'channelCount': 1,
-              'sampleRate': 16000,
             }
           }.jsify()!;
           stream = await mediaDevices.getUserMedia(constraints).toDart;
@@ -188,8 +182,8 @@ class _WebMicRecorder implements MicRecorder {
         final preferredMimes = [
           'audio/webm;codecs=opus',
           'audio/webm',
-          'audio/mp4',
           'audio/ogg;codecs=opus',
+          'audio/mp4',
         ];
         String? supportedMime;
         for (final candidate in preferredMimes) {
@@ -201,7 +195,7 @@ class _WebMicRecorder implements MicRecorder {
           } catch (_) {}
         }
 
-        final options = <String, Object>{'audioBitsPerSecond': 64000};
+        final options = <String, Object>{'audioBitsPerSecond': 48000};
         if (supportedMime != null) {
           options['mimeType'] = supportedMime;
         }
@@ -225,12 +219,13 @@ class _WebMicRecorder implements MicRecorder {
           }
         }).toJS;
 
-        recorder.start(100);
+        recorder.start(250);
         return;
       } catch (error) {
         _stopWebMeter();
         _stopStreamTracks();
-        if (liveStarted) {
+        // Fallback to Web Speech Recognition only when MediaRecorder failed.
+        if (_tryStartLiveSpeech(languageHint)) {
           _recording = true;
           return;
         }
@@ -240,11 +235,37 @@ class _WebMicRecorder implements MicRecorder {
       }
     }
 
-    if (liveStarted) {
+    if (_tryStartLiveSpeech(languageHint)) {
       _recording = true;
       return;
     }
     throw UnsupportedError('المتصفح لا يدعم تسجيل الصوت أو التعرف على الكلام.');
+  }
+
+  @override
+  Future<RecordedAudio?> snapshotAudio() async {
+    final recorder = _recorder;
+    if (!_recording || recorder == null || _chunks.isEmpty) return null;
+    final actualMime =
+        recorder.mimeType.isNotEmpty ? recorder.mimeType : _chosenMimeType;
+    // Safari MP4 fragmented chunks lack a finalized moov atom before stop().
+    if (actualMime.contains('mp4') || actualMime.contains('aac')) {
+      return null;
+    }
+    try {
+      final snapshotChunks = List<_JsBlob>.of(_chunks);
+      final combined =
+          _JsBlob(snapshotChunks.toJS, {'type': actualMime}.jsify()!);
+      final buffer = await combined.arrayBuffer().toDart;
+      final bytes = buffer.toDart.asUint8List();
+      if (bytes.isEmpty) return null;
+      return RecordedAudio(
+        bytes: bytes,
+        filename: actualMime.contains('ogg') ? 'live_chunk.ogg' : 'live_chunk.webm',
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   bool _tryStartLiveSpeech(String languageHint) {
@@ -252,7 +273,11 @@ class _WebMicRecorder implements MicRecorder {
     if (recognition == null) return false;
     try {
       recognition
-        ..lang = languageHint == 'en' ? 'en-US' : 'ar-SA'
+        ..lang = languageHint == 'en'
+            ? 'en-US'
+            : languageHint == 'auto'
+                ? 'ar-EG'
+                : 'ar-SA'
         ..interimResults = true
         ..continuous = true;
 
@@ -314,7 +339,7 @@ class _WebMicRecorder implements MicRecorder {
     try {
       final ctx = _JsAudioContext();
       final source = ctx.createMediaStreamSource(stream);
-      final analyser = ctx.createAnalyser()..fftSize = 128;
+      final analyser = ctx.createAnalyser()..fftSize = 256;
       source.connect(analyser);
       final bins = analyser.frequencyBinCount;
       final buf = Uint8List(bins);
@@ -326,11 +351,17 @@ class _WebMicRecorder implements MicRecorder {
           analyser.getByteTimeDomainData(jsBuf);
           final samples = jsBuf.toDart;
           var peak = 0.0;
+          var sumSq = 0.0;
           for (var i = 0; i < samples.length; i++) {
             final dev = (samples[i] - 128).abs() / 128.0;
             if (dev > peak) peak = dev;
+            sumSq += dev * dev;
           }
-          final level = math.min(1.0, math.pow(peak * 2.4, 0.75).toDouble());
+          final rms =
+              samples.isEmpty ? 0.0 : math.sqrt(sumSq / samples.length);
+          final combined = math.max(peak * 0.7, rms * 2.2);
+          final level =
+              math.min(1.0, math.pow(combined * 1.9, 0.75).toDouble());
           if (!_levelController.isClosed) {
             _levelController.add(level);
           }

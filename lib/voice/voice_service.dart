@@ -26,7 +26,17 @@ abstract interface class TranscriptionService {
   });
 }
 
-class LocalVoiceService implements ThinkingVoiceService, TranscriptionService {
+/// Optional extension supporting fast live-chunk vs high-accuracy final STT.
+abstract interface class LiveTranscriptionService implements TranscriptionService {
+  Future<String> transcribeWithMode({
+    required Uint8List audioBytes,
+    required String filename,
+    String language = 'ar',
+    String mode = 'accurate',
+  });
+}
+
+class LocalVoiceService implements ThinkingVoiceService, LiveTranscriptionService {
   const LocalVoiceService();
 
   @override
@@ -59,12 +69,30 @@ class LocalVoiceService implements ThinkingVoiceService, TranscriptionService {
     required Uint8List audioBytes,
     required String filename,
     String language = 'ar',
+  }) {
+    return transcribeWithMode(
+      audioBytes: audioBytes,
+      filename: filename,
+      language: language,
+      mode: 'accurate',
+    );
+  }
+
+  @override
+  Future<String> transcribeWithMode({
+    required Uint8List audioBytes,
+    required String filename,
+    String language = 'ar',
+    String mode = 'accurate',
   }) async {
     final response = await LocalApiClient.instance.uploadFile(
       '/audio/transcribe',
       filename: filename,
       bytes: audioBytes,
-      fields: {'language': language},
+      fields: {
+        'language': language,
+        'mode': mode,
+      },
     );
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is Map<String, dynamic> && decoded['text'] is String) {

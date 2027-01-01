@@ -332,3 +332,186 @@ def test_normalize_arabic_transcript_fixes_common_asr_typos() -> None:
     assert "هكذا" in normalized
     assert "لا يوجد" in normalized
     assert "العربية الفصحى" in audio_module._ARABIC_WHISPER_PROMPT
+
+
+def test_audio_transcribe_live_mode_uses_turbo_and_dialects_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(
+        database, "settings", replace(settings, database_path=tmp_path / "live.sqlite3")
+    )
+    monkeypatch.setattr(
+        audio_module,
+        "settings",
+        replace(settings, groq_api_key="test-whisper-key", data_dir=tmp_path / "live-data"),
+    )
+
+    captured: dict = {}
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {"text": "داير أشوف الملف يا زول", "language": "ar", "duration": 1.2}
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args) -> None:
+            pass
+
+        async def post(self, url, *, headers, data, files):
+            captured.update(url=url, headers=headers, data=data, file_name=files["file"][0])
+            return FakeResp()
+
+    monkeypatch.setattr(audio_module.httpx, "AsyncClient", FakeClient)
+
+    app = main_module.create_app(replace(settings, enable_local_tools=True))
+    app.dependency_overrides[audio_module.current_user] = lambda: {"id": "user-1"}
+    client = TestClient(app)
+
+    response = client.post(
+        "/audio/transcribe",
+        data={"language": "ar", "mode": "live"},
+        files={"file": ("live_chunk.webm", b"RIFFfakeaudio", "audio/webm")},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["text"] == "داير أشوف الملف يا زول"
+    assert body["mode"] == "live"
+    assert body["model"] == "whisper-large-v3-turbo"
+    assert captured["data"]["model"] == "whisper-large-v3-turbo"
+    assert captured["data"]["language"] == "ar"
+    assert "السودانية" in captured["data"]["prompt"]
+    assert "المصرية" in captured["data"]["prompt"]
+    assert "الخليجية" in captured["data"]["prompt"]
+    assert "الشامية" in captured["data"]["prompt"]
+    assert "المغاربية" in captured["data"]["prompt"]
+
+
+def test_audio_transcribe_auto_language_omits_language_param(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(
+        database, "settings", replace(settings, database_path=tmp_path / "auto.sqlite3")
+    )
+    monkeypatch.setattr(
+        audio_module,
+        "settings",
+        replace(settings, groq_api_key="test-whisper-key", data_dir=tmp_path / "auto-data"),
+    )
+
+    captured: dict = {}
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {"text": "افتح لي GitHub repo", "language": "ar", "duration": 1.6}
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args) -> None:
+            pass
+
+        async def post(self, url, *, headers, data, files):
+            captured.update(data=data)
+            return FakeResp()
+
+    monkeypatch.setattr(audio_module.httpx, "AsyncClient", FakeClient)
+
+    app = main_module.create_app(replace(settings, enable_local_tools=True))
+    app.dependency_overrides[audio_module.current_user] = lambda: {"id": "user-1"}
+    client = TestClient(app)
+
+    response = client.post(
+        "/audio/transcribe",
+        data={"language": "auto", "mode": "accurate"},
+        files={"file": ("voice.webm", b"RIFFfakeaudio", "audio/webm")},
+    )
+    assert response.status_code == 200
+    assert response.json()["text"] == "افتح لي GitHub repo"
+    assert "language" not in captured["data"]
+    assert "all Arabic dialects" in captured["data"]["prompt"]
+
+
+def test_audio_transcribe_filters_silence_compression_and_hallucinations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(
+        database, "settings", replace(settings, database_path=tmp_path / "hall.sqlite3")
+    )
+    monkeypatch.setattr(
+        audio_module,
+        "settings",
+        replace(settings, groq_api_key="test-whisper-key", data_dir=tmp_path / "hall-data"),
+    )
+
+    responses = [
+        {
+            "text": "ترجمة نانسي قنقر",
+            "language": "ar",
+            "segments": [{"text": "ترجمة نانسي قنقر", "no_speech_prob": 0.1}],
+        },
+        {
+            "text": "كلام مكرر مكرر مكرر",
+            "language": "ar",
+            "segments": [
+                {"text": "كلام مكرر", "no_speech_prob": 0.1, "compression_ratio": 2.9}
+            ],
+        },
+        {
+            "text": "وشوشة",
+            "language": "ar",
+            "segments": [{"text": "وشوشة", "no_speech_prob": 0.91}],
+        },
+    ]
+
+    class FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args) -> None:
+            pass
+
+        async def post(self, _url, *, headers, data, files):
+            return FakeResp(responses.pop(0))
+
+    monkeypatch.setattr(audio_module.httpx, "AsyncClient", FakeClient)
+
+    app = main_module.create_app(replace(settings, enable_local_tools=True))
+    app.dependency_overrides[audio_module.current_user] = lambda: {"id": "user-1"}
+    client = TestClient(app)
+
+    for _ in range(3):
+        response = client.post(
+            "/audio/transcribe",
+            data={"language": "ar"},
+            files={"file": ("voice.webm", b"RIFFfakeaudio", "audio/webm")},
+        )
+        assert response.status_code == 200
+        assert response.json()["text"] == ""

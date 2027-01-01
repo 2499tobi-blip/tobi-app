@@ -450,8 +450,16 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   bool _isRecording = false;
   bool _transcribingMic = false;
   bool _micAutoSend = false;
+  String _micLanguageMode = 'ar'; // 'ar' | 'auto' | 'en'
   int _recordingSeconds = 0;
   Timer? _recordingTimer;
+  Timer? _liveChunkTimer;
+  bool _liveChunkInFlight = false;
+  bool _liveUpdatingBadge = false;
+  bool _micHeardSpeechSinceSnapshot = false;
+  int _lastLiveSnapshotByteCount = 0;
+  int _micSessionId = 0;
+  String _lastLiveTranscript = '';
   String _micBaseText = '';
   final ValueNotifier<double> _micLevelNotifier = ValueNotifier<double>(0.0);
   StreamSubscription<double>? _micLevelSubscription;
@@ -549,17 +557,15 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     _micRecorder = widget.micRecorder ?? createPlatformMicRecorder();
     _micLevelSubscription = _micRecorder.levelStream.listen((level) {
       _micLevelNotifier.value = level;
+      if (_isRecording && level >= 0.055) {
+        _micHeardSpeechSinceSnapshot = true;
+      }
     });
     _liveTranscriptSubscription = _micRecorder.liveTranscriptStream.listen((live) {
       if (!_isRecording || !mounted) return;
       final cleanLive = live.trim();
       if (cleanLive.isEmpty) return;
-      final combined =
-          _micBaseText.isEmpty ? cleanLive : '$_micBaseText $cleanLive';
-      _messageController.value = TextEditingValue(
-        text: combined,
-        selection: TextSelection.collapsed(offset: combined.length),
-      );
+      _applyLiveTranscriptToComposer(cleanLive);
     });
     _appLauncher = widget.appLauncher ?? createPlatformAppLauncher();
     _ownsLive = widget.liveCapabilities == null;
@@ -802,9 +808,35 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     await showLiveVoiceModeSheet(
       context,
       onListenOnce: () async {
+        StreamSubscription<double>? levelSub;
         try {
-          await _micRecorder.startRecording(languageHint: en ? 'en' : 'ar');
-          await Future<void>.delayed(const Duration(seconds: 6));
+          await _micRecorder.startRecording(languageHint: _micLanguageMode);
+          final startedAt = DateTime.now();
+          var heardSpeech = false;
+          var lastSpeechAt = startedAt;
+          levelSub = _micRecorder.levelStream.listen((level) {
+            if (level >= 0.075) {
+              heardSpeech = true;
+              lastSpeechAt = DateTime.now();
+            }
+          });
+          while (_micRecorder.isRecording) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            if (!_micRecorder.isRecording) break;
+            final now = DateTime.now();
+            if (heardSpeech &&
+                now.difference(lastSpeechAt) >=
+                    const Duration(milliseconds: 1600)) {
+              break;
+            }
+            if (!heardSpeech &&
+                now.difference(startedAt) >= const Duration(seconds: 7)) {
+              break;
+            }
+            if (now.difference(startedAt) >= const Duration(seconds: 12)) {
+              break;
+            }
+          }
           final recorded = await _micRecorder.stopRecording();
           if (recorded == null) return null;
           if (recorded.bytes.isNotEmpty) {
@@ -812,7 +844,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
               final t = (await _transcriptionService.transcribe(
                 audioBytes: recorded.bytes,
                 filename: recorded.filename,
-                language: en ? 'en' : 'ar',
+                language: _micLanguageMode,
               ))
                   .trim();
               if (t.isNotEmpty) return t;
@@ -822,6 +854,8 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
           return direct.isEmpty ? null : direct;
         } catch (_) {
           return null;
+        } finally {
+          await levelSub?.cancel();
         }
       },
       onAskTobi: (userText) async {
@@ -1048,6 +1082,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   @override
   void dispose() {
     _recordingTimer?.cancel();
+    _liveChunkTimer?.cancel();
     _sharedRoomPollTimer?.cancel();
     DisplayRateController.instance.cancelPendingTimers();
     unawaited(_micLevelSubscription?.cancel());
@@ -1463,88 +1498,105 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     }
   }
 
+  void _applyLiveTranscriptToComposer(String cleanLive) {
+    _lastLiveTranscript = cleanLive;
+    final combined =
+        _micBaseText.isEmpty ? cleanLive : '$_micBaseText $cleanLive';
+    _messageController.value = TextEditingValue(
+      text: combined,
+      selection: TextSelection.collapsed(offset: combined.length),
+    );
+  }
+
+  void _setMicLanguageMode(String mode) {
+    if (_micLanguageMode == mode) return;
+    setState(() => _micLanguageMode = mode);
+    if (_isRecording) {
+      _lastLiveSnapshotByteCount = 0;
+      _micHeardSpeechSinceSnapshot = true;
+    }
+  }
+
+  Future<void> _pollLiveVoiceSnapshot(int sessionId) async {
+    if (!mounted ||
+        !_isRecording ||
+        sessionId != _micSessionId ||
+        _liveChunkInFlight) {
+      return;
+    }
+    final recorder = _micRecorder;
+    if (recorder is! SnapshotMicRecorder) return;
+    if (!_micHeardSpeechSinceSnapshot && _lastLiveSnapshotByteCount > 0) {
+      return;
+    }
+    final snap = await recorder.snapshotAudio();
+    if (!mounted ||
+        !_isRecording ||
+        sessionId != _micSessionId ||
+        snap == null ||
+        snap.bytes.length < 1800) {
+      return;
+    }
+    if (snap.bytes.length <= _lastLiveSnapshotByteCount + 1200) {
+      return;
+    }
+    _liveChunkInFlight = true;
+    _micHeardSpeechSinceSnapshot = false;
+    _lastLiveSnapshotByteCount = snap.bytes.length;
+    if (mounted) {
+      setState(() => _liveUpdatingBadge = true);
+    }
+    try {
+      final svc = _transcriptionService;
+      final lang = _micLanguageMode;
+      final text = svc is LiveTranscriptionService
+          ? await svc.transcribeWithMode(
+              audioBytes: snap.bytes,
+              filename: snap.filename,
+              language: lang,
+              mode: 'live',
+            )
+          : await svc.transcribe(
+              audioBytes: snap.bytes,
+              filename: snap.filename,
+              language: lang,
+            );
+      if (!mounted || !_isRecording || sessionId != _micSessionId) return;
+      final clean = text.trim();
+      if (clean.isNotEmpty) {
+        _applyLiveTranscriptToComposer(clean);
+      }
+    } catch (_) {
+      // Ignore transient live errors so recording never interrupts mid-speech.
+    } finally {
+      _liveChunkInFlight = false;
+      if (mounted && sessionId == _micSessionId && _liveUpdatingBadge) {
+        setState(() => _liveUpdatingBadge = false);
+      }
+    }
+  }
+
   Future<void> _toggleMicRecording() async {
     if (_transcribingMic) return;
     if (_isRecording) {
-      _recordingTimer?.cancel();
-      setState(() {
-        _isRecording = false;
-        _transcribingMic = true;
-      });
-      try {
-        final recorded = await _micRecorder.stopRecording();
-        if (recorded == null) {
-          _showMessage(AppPreferencesController.instance.isEnglish
-              ? 'No clear voice detected, please try again.'
-              : 'لم يُلتقط صوت واضح، حاول مرة أخرى.');
-          return;
-        }
-        String transcript = '';
-        if (recorded.bytes.isNotEmpty) {
-          try {
-            transcript = (await _transcriptionService.transcribe(
-              audioBytes: recorded.bytes,
-              filename: recorded.filename,
-              language: AppPreferencesController.instance.isEnglish ? 'en' : 'ar',
-            ))
-                .trim();
-          } catch (_) {
-            transcript = (recorded.directTranscript ?? '').trim();
-            if (transcript.isEmpty) rethrow;
-          }
-        }
-        if (transcript.isEmpty) {
-          transcript = (recorded.directTranscript ?? '').trim();
-        }
-        if (transcript.isEmpty) {
-          _showMessage(AppPreferencesController.instance.isEnglish
-              ? 'Could not hear a clear voice, speak closer to the mic.'
-              : 'لم نتمكن من سماع صوت واضح، تحدّث بالقرب من الميكروفون.');
-          return;
-        }
-        if (!mounted) return;
-        final combined =
-            _micBaseText.isEmpty ? transcript : '$_micBaseText $transcript';
-        _messageController.value = TextEditingValue(
-          text: combined,
-          selection: TextSelection.collapsed(offset: combined.length),
-        );
-        _micLevelNotifier.value = 0.0;
-        if (_micAutoSend && combined.isNotEmpty) {
-          if (mounted) {
-            setState(() {
-              _transcribingMic = false;
-              _recordingSeconds = 0;
-            });
-          }
-          await _sendMessage();
-          return;
-        }
-      } on LocalApiException catch (error) {
-        _showMessage(error.message);
-      } catch (error) {
-        _showMessage(AppPreferencesController.instance.isEnglish
-            ? 'Could not transcribe voice: $error'
-            : 'تعذر تحويل الصوت لكتابة: $error');
-      } finally {
-        if (mounted) {
-          setState(() {
-            _transcribingMic = false;
-            _recordingSeconds = 0;
-          });
-        }
-      }
+      await _stopMicAndFinalize();
       return;
     }
 
     await _stopSpeaking();
     _micBaseText = _messageController.text.trim();
+    _micSessionId += 1;
+    final sessionId = _micSessionId;
+    _lastLiveSnapshotByteCount = 0;
+    _micHeardSpeechSinceSnapshot = false;
+    _lastLiveTranscript = '';
+    _liveChunkInFlight = false;
+    _liveUpdatingBadge = false;
     try {
-      await _micRecorder.startRecording(
-        languageHint: AppPreferencesController.instance.isEnglish ? 'en' : 'ar',
-      );
+      await _micRecorder.startRecording(languageHint: _micLanguageMode);
       if (!mounted) return;
       _recordingTimer?.cancel();
+      _liveChunkTimer?.cancel();
       setState(() {
         _isRecording = true;
         _recordingSeconds = 0;
@@ -1553,6 +1605,10 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         if (!mounted || !_isRecording) return;
         setState(() => _recordingSeconds += 1);
       });
+      _liveChunkTimer = Timer.periodic(
+        const Duration(milliseconds: 1400),
+        (_) => unawaited(_pollLiveVoiceSnapshot(sessionId)),
+      );
     } catch (error) {
       _showMessage(AppPreferencesController.instance.isEnglish
           ? 'Could not start microphone: $error'
@@ -1560,8 +1616,98 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
     }
   }
 
-  Future<void> _cancelMicRecording() async {
+  Future<void> _stopMicAndFinalize({bool autoSendOverride = false}) async {
+    if (!_isRecording || _transcribingMic) return;
+    _micSessionId += 1;
     _recordingTimer?.cancel();
+    _liveChunkTimer?.cancel();
+    final fallbackLive = _lastLiveTranscript.trim();
+    setState(() {
+      _isRecording = false;
+      _transcribingMic = true;
+      _liveUpdatingBadge = false;
+    });
+    try {
+      final recorded = await _micRecorder.stopRecording();
+      if (recorded == null) {
+        if (fallbackLive.isEmpty) {
+          _showMessage(AppPreferencesController.instance.isEnglish
+              ? 'No clear voice detected, please try again.'
+              : 'لم يُلتقط صوت واضح، حاول مرة أخرى.');
+          return;
+        }
+      }
+      String transcript = '';
+      if (recorded != null && recorded.bytes.isNotEmpty) {
+        try {
+          transcript = (await _transcriptionService.transcribe(
+            audioBytes: recorded.bytes,
+            filename: recorded.filename,
+            language: _micLanguageMode,
+          ))
+              .trim();
+        } catch (_) {
+          transcript = (recorded.directTranscript ?? '').trim();
+          if (transcript.isEmpty) {
+            transcript = fallbackLive;
+          }
+          if (transcript.isEmpty) rethrow;
+        }
+      }
+      if (transcript.isEmpty && recorded != null) {
+        transcript = (recorded.directTranscript ?? '').trim();
+      }
+      if (transcript.isEmpty) {
+        transcript = fallbackLive;
+      }
+      if (transcript.isEmpty) {
+        _showMessage(AppPreferencesController.instance.isEnglish
+            ? 'Could not hear a clear voice, speak closer to the mic.'
+            : 'لم نتمكن من سماع صوت واضح، تحدّث بالقرب من الميكروفون.');
+        return;
+      }
+      if (!mounted) return;
+      final combined =
+          _micBaseText.isEmpty ? transcript : '$_micBaseText $transcript';
+      _messageController.value = TextEditingValue(
+        text: combined,
+        selection: TextSelection.collapsed(offset: combined.length),
+      );
+      _micLevelNotifier.value = 0.0;
+      _lastLiveTranscript = '';
+      if ((autoSendOverride || _micAutoSend) && combined.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _transcribingMic = false;
+            _recordingSeconds = 0;
+          });
+        }
+        await _sendMessage();
+        return;
+      }
+    } on LocalApiException catch (error) {
+      _showMessage(error.message);
+    } catch (error) {
+      _showMessage(AppPreferencesController.instance.isEnglish
+          ? 'Could not transcribe voice: $error'
+          : 'تعذر تحويل الصوت لكتابة: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _transcribingMic = false;
+          _recordingSeconds = 0;
+          _liveUpdatingBadge = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelMicRecording() async {
+    _micSessionId += 1;
+    _recordingTimer?.cancel();
+    _liveChunkTimer?.cancel();
+    _liveChunkInFlight = false;
+    _lastLiveTranscript = '';
     await _micRecorder.cancelRecording();
     if (mounted) {
       _messageController.value = TextEditingValue(
@@ -1571,6 +1717,7 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
       setState(() {
         _isRecording = false;
         _recordingSeconds = 0;
+        _liveUpdatingBadge = false;
       });
     }
   }
@@ -2063,6 +2210,10 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
   }
 
   Future<void> _sendMessage() async {
+    if (_isRecording) {
+      await _stopMicAndFinalize(autoSendOverride: true);
+      return;
+    }
     final rawText = _messageController.text.trim();
     var attachedName = _attachedFileName;
     var attachedFormat = _attachedFileFormat;
@@ -5016,113 +5167,234 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_isRecording || _transcribingMic)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: _isRecording
-                    ? const Color(0xFF2D1521)
-                    : const Color(0xFF17243F),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: _isRecording
-                      ? const Color(0xFFF43F5E).withValues(alpha: 0.65)
-                      : _accentColor.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _isRecording ? Icons.mic_rounded : Icons.auto_awesome_rounded,
-                    size: 18,
+            Builder(
+              builder: (context) {
+                final en = AppPreferencesController.instance.isEnglish;
+                Widget buildLangChip(String mode, String label) {
+                  final selected = _micLanguageMode == mode;
+                  return ChoiceChip(
+                    label: Text(
+                      label,
+                      style: const TextStyle(fontSize: 11, height: 1.25),
+                    ),
+                    selected: selected,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6, vertical: 1),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    selectedColor: _accentColor.withValues(alpha: 0.28),
+                    backgroundColor: Colors.white.withValues(alpha: 0.06),
+                    side: BorderSide(
+                      color: selected
+                          ? _accentColor.withValues(alpha: 0.75)
+                          : Colors.white.withValues(alpha: 0.14),
+                    ),
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? Colors.white
+                          : const Color(0xFFCBD5E1),
+                      fontWeight:
+                          selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                    onSelected: (_) => _setMicLanguageMode(mode),
+                  );
+                }
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
                     color: _isRecording
-                        ? const Color(0xFFF43F5E)
-                        : _accentColor,
+                        ? const Color(0xFF2D1521)
+                        : const Color(0xFF17243F),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: _isRecording
+                          ? const Color(0xFFF43F5E).withValues(alpha: 0.65)
+                          : _accentColor.withValues(alpha: 0.45),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  if (_isRecording) ...[
-                    ValueListenableBuilder<double>(
-                      valueListenable: _micLevelNotifier,
-                      builder: (context, level, _) {
-                        const factors = [0.55, 0.85, 1.0, 0.8, 0.5];
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final f in factors)
-                              Container(
-                                width: 3.5,
-                                height: 6 + (level * f * 16).clamp(1.0, 18.0),
-                                margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF43F5E),
-                                  borderRadius: BorderRadius.circular(99),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _isRecording
+                                ? Icons.mic_rounded
+                                : Icons.auto_awesome_rounded,
+                            size: 18,
+                            color: _isRecording
+                                ? const Color(0xFFF43F5E)
+                                : _accentColor,
+                          ),
+                          const SizedBox(width: 8),
+                          if (_isRecording) ...[
+                            ValueListenableBuilder<double>(
+                              valueListenable: _micLevelNotifier,
+                              builder: (context, level, _) {
+                                const factors = [
+                                  0.35,
+                                  0.65,
+                                  0.9,
+                                  1.0,
+                                  0.78,
+                                  0.95,
+                                  0.68,
+                                  0.85,
+                                  0.52,
+                                  0.38,
+                                ];
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (final f in factors)
+                                      AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 90),
+                                        width: 3,
+                                        height: 5 +
+                                            (level * f * 17)
+                                                .clamp(1.0, 18.0),
+                                        margin: const EdgeInsets.symmetric(
+                                            horizontal: 1.2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF43F5E),
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              _isRecording
+                                  ? 'أستمع إليك وأكتب مباشرة... ($mins:$secs)'
+                                  : (en
+                                      ? 'Refining accuracy & inserting text...'
+                                      : 'جارٍ تحسين الدقة وإدراج النص...'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.2,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFFF8FAFC),
+                              ),
+                            ),
+                          ),
+                          if (_isRecording && _liveUpdatingBadge)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF064E3B),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: const Color(0xFF34D399)
+                                      .withValues(alpha: 0.7),
                                 ),
                               ),
+                              child: Text(
+                                en ? 'Live' : 'يكتب...',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF6EE7B7),
+                                ),
+                              ),
+                            )
+                          else if (!_isRecording)
+                            const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                        ],
+                      ),
+                      if (_isRecording) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                buildLangChip(
+                                    'ar', en ? 'All Arabic' : 'كل اللهجات'),
+                                buildLangChip('auto', en ? 'Auto' : 'تلقائي'),
+                                buildLangChip('en', 'EN'),
+                                FilterChip(
+                                  label: Text(
+                                    en ? 'Auto-send' : 'إرسال تلقائي',
+                                    style: const TextStyle(
+                                        fontSize: 11, height: 1.25),
+                                  ),
+                                  selected: _micAutoSend,
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 1),
+                                  labelPadding:
+                                      const EdgeInsets.symmetric(horizontal: 3),
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  selectedColor: const Color(0xFF19352B),
+                                  checkmarkColor: const Color(0xFF4ADE80),
+                                  onSelected: (v) =>
+                                      setState(() => _micAutoSend = v),
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TextButton(
+                                  onPressed: _cancelMicRecording,
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                  ),
+                                  child: Text(
+                                    en ? 'Cancel' : 'إلغاء',
+                                    style: const TextStyle(
+                                        color: Color(0xFFFCA5A5)),
+                                  ),
+                                ),
+                                FilledButton.tonal(
+                                  onPressed: _toggleMicRecording,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFFF43F5E),
+                                    foregroundColor: Colors.white,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 6),
+                                  ),
+                                  child: Text(
+                                    en ? 'Stop & Insert' : 'إيقاف وإدراج النص',
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    child: Text(
-                      _isRecording
-                          ? 'أستمع إليك وأكتب مباشرة... ($mins:$secs)'
-                          : 'جارٍ تحويل صوتك إلى نص...',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFF8FAFC),
-                      ),
-                    ),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (_isRecording) ...[
-                    FilterChip(
-                      label: Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Auto-send'
-                            : 'إرسال تلقائي',
-                        style: const TextStyle(fontSize: 11.5, height: 1.3),
-                      ),
-                      selected: _micAutoSend,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      selectedColor: const Color(0xFF19352B),
-                      checkmarkColor: const Color(0xFF4ADE80),
-                      onSelected: (v) => setState(() => _micAutoSend = v),
-                    ),
-                    const SizedBox(width: 4),
-                    TextButton(
-                      onPressed: _cancelMicRecording,
-                      child: Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Cancel'
-                            : 'إلغاء',
-                        style: const TextStyle(color: Color(0xFFFCA5A5)),
-                      ),
-                    ),
-                    FilledButton.tonal(
-                      onPressed: _toggleMicRecording,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFF43F5E),
-                        foregroundColor: Colors.white,
-                      ),
-                      child: Text(
-                        AppPreferencesController.instance.isEnglish
-                            ? 'Stop & Insert'
-                            : 'إيقاف وإدراج النص',
-                      ),
-                    ),
-                  ] else
-                    const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                ],
-              ),
+                );
+              },
             ),
           if (_attachedFileName != null || _readingAttachment)
             Container(

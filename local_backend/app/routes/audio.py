@@ -22,7 +22,19 @@ _LOGGER = logging.getLogger(__name__)
 _ORIGINAL_ASYNC_CLIENT = httpx.AsyncClient
 _AUDIO_CLIENTS: dict[tuple[int, float], httpx.AsyncClient] = {}
 _SILENT_HALLUCINATION_RE = re.compile(
-    r"^(?:شكر[اً]? ل(?:لمشاهدة|حسن استماعكم)|[اأ]شترك(?:وا)? في القناة|لا تنس(?:وا)? الاشتراك|ترجمة|subtitle|thanks for watching)[.،!؟\s]*$",
+    r"^(?:"
+    r"شكر[اً]? ل(?:لمشاهدة|حسن استماعكم)"
+    r"|[اأ]شترك(?:وا)? في القناة"
+    r"|لا تنس(?:وا)? الاشتراك"
+    r"|ترجمة.*"
+    r"|.*نانسي قنقر.*"
+    r"|موسيقى"
+    r"|تصفيق"
+    r"|subtitles?.*"
+    r"|.*amara\.org.*"
+    r"|thank(?:s| you) for watching"
+    r"|[.\u2026،,!؟?\-\s]+"
+    r")[.،!؟\s]*$",
     re.IGNORECASE,
 )
 
@@ -64,7 +76,10 @@ def _default_get_audio_client(timeout: float) -> httpx.AsyncClient | None:
     if client is None or client.is_closed:
         if len(_AUDIO_CLIENTS) > 8:
             _AUDIO_CLIENTS.clear()
-        client = _ORIGINAL_ASYNC_CLIENT(timeout=httpx.Timeout(timeout, connect=8.0))
+        client = _ORIGINAL_ASYNC_CLIENT(
+            timeout=httpx.Timeout(timeout, connect=8.0),
+            limits=httpx.Limits(max_keepalive_connections=12, max_connections=24),
+        )
         _AUDIO_CLIENTS[key] = client
     return client
 
@@ -169,11 +184,22 @@ _GROQ_TRANSCRIPTION_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 _GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 _ARABIC_WHISPER_PROMPT = (
-    "محادثة باللغة العربية الفصحى والسودانية مع مصطلحات تقنية: "
-    "السلام عليكم، أهلاً يا زول، داير، عايز، برضو، عشان، طوالي، كيف الحال، "
-    "ممكن تشرح لي، أريد تعديل الصورة، تعديل الفيديو، قراءة ملف بي دي إف PDF، "
-    "واتساب، إيميل، افتح يوتيوب، اضبط المنبه، بايثون، فلاتر، هندسة، طب، "
-    "امتحان، تلخيص، اختبار، بطاقات الاستذكار، خطوة بخطوة، ساعدني في حل المسألة."
+    "محادثة طبيعية بجميع اللهجات العربية والعربية الفصحى مع مصطلحات تقنية وإنجليزية: "
+    "السودانية (يا زول، داير، كيفنك، شديد، طوالي، شنو، برضو)، "
+    "المصرية (عايز، إزيك، إيه، دلوقتي، معلش)، "
+    "الخليجية (أبي، وش، شلونك، الحين، زين)، "
+    "الشامية (بدي، شو، كيفك، هلأ، منيح)، "
+    "المغاربية (بغيت، واش، لاباس، دابا). "
+    "مصطلحات: توبي، PDF، WhatsApp، Email، GitHub، Flutter، Python، AI."
+)
+_AUTO_WHISPER_PROMPT = (
+    "Natural multilingual conversation in all Arabic dialects "
+    "(Sudanese, Egyptian, Gulf, Levantine, Maghrebi), Modern Standard Arabic, "
+    "and English. Terms: Tobi, PDF, WhatsApp, Email, GitHub, Flutter, Python, AI."
+)
+_ENGLISH_WHISPER_PROMPT = (
+    "Natural English conversation with tech terms: Tobi, PDF, WhatsApp, Email, "
+    "GitHub, Flutter, Python, AI."
 )
 
 _ARABIC_STT_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -259,10 +285,14 @@ async def transcribe_audio_bytes(
     extension: str,
     filename: str,
     language: str | None = None,
+    mode: str = "accurate",
 ) -> dict[str, Any]:
     normalized_lang = (language or "").strip().lower()
     if normalized_lang in {"", "auto"}:
         normalized_lang = ""
+    normalized_mode = (mode or "accurate").strip().lower()
+    if normalized_mode not in {"live", "accurate"}:
+        normalized_mode = "accurate"
 
     if settings.groq_api_key:
         safe_ext = extension if extension in _AUDIO_TYPES else ".webm"
@@ -271,21 +301,39 @@ async def transcribe_audio_bytes(
         upload_name = f"{stem}{upload_ext}"
         mime = mimetypes.guess_type(upload_name)[0] or "audio/webm"
 
+        if normalized_lang == "":
+            prompt = _AUTO_WHISPER_PROMPT
+        elif normalized_lang.startswith("en"):
+            prompt = _ENGLISH_WHISPER_PROMPT
+        else:
+            prompt = _ARABIC_WHISPER_PROMPT
+
+        if normalized_mode == "live":
+            primary_model = "whisper-large-v3-turbo"
+            fallback_model = "whisper-large-v3"
+            request_timeout = min(float(settings.groq_timeout_seconds), 12.0)
+        else:
+            primary_model = "whisper-large-v3"
+            fallback_model = "whisper-large-v3-turbo"
+            request_timeout = float(settings.groq_timeout_seconds)
+
         form_data: dict[str, str] = {
-            "model": "whisper-large-v3",
-            "prompt": _ARABIC_WHISPER_PROMPT,
+            "model": primary_model,
+            "prompt": prompt,
             "response_format": "verbose_json",
             "temperature": "0.0",
         }
         if normalized_lang:
-            form_data["language"] = normalized_lang
+            form_data["language"] = (
+                "en" if normalized_lang.startswith("en") else normalized_lang
+            )
 
-        used_model = "whisper-large-v3"
+        used_model = primary_model
         try:
             try:
                 response = await _post_groq_audio_with_retry(
                     api_key=settings.groq_api_key,
-                    timeout=settings.groq_timeout_seconds,
+                    timeout=request_timeout,
                     form_data=form_data,
                     upload_name=upload_name,
                     data=data,
@@ -293,11 +341,11 @@ async def transcribe_audio_bytes(
                 )
             except httpx.HTTPStatusError as first_err:
                 if first_err.response.status_code in {429, 500, 502, 503, 504}:
-                    used_model = "whisper-large-v3-turbo"
+                    used_model = fallback_model
                     form_data["model"] = used_model
                     response = await _post_groq_audio_with_retry(
                         api_key=settings.groq_api_key,
-                        timeout=settings.groq_timeout_seconds,
+                        timeout=request_timeout,
                         form_data=form_data,
                         upload_name=upload_name,
                         data=data,
@@ -313,6 +361,10 @@ async def transcribe_audio_bytes(
                     for seg in payload["segments"]
                     if isinstance(seg, dict)
                     and float(seg.get("no_speech_prob") or 0.0) <= 0.78
+                    and (
+                        seg.get("compression_ratio") is None
+                        or float(seg.get("compression_ratio")) <= 2.4
+                    )
                 ]
                 joined = " ".join(p for p in voiced_parts if p).strip()
                 if payload["segments"] and not joined:
@@ -327,7 +379,7 @@ async def transcribe_audio_bytes(
                 else "ar"
             )
             text = normalize_arabic_transcript(raw_text)
-            if used_model != "whisper-large-v3":
+            if normalized_mode == "accurate" and used_model != "whisper-large-v3":
                 text = await _refine_arabic_transcript_with_groq(text, detected_lang)
             duration = payload.get("duration") if isinstance(payload, dict) else None
             return {
@@ -335,6 +387,8 @@ async def transcribe_audio_bytes(
                 "language": detected_lang,
                 "duration": duration,
                 "provider": "groq-whisper",
+                "mode": normalized_mode,
+                "model": used_model,
             }
         except httpx.TimeoutException as exc:
             raise HTTPException(
@@ -407,6 +461,7 @@ async def transcribe_audio_bytes(
 async def transcribe(
     file: UploadFile = File(...),
     language: str | None = Form(default=None, max_length=20),
+    mode: str = Form(default="accurate", max_length=20),
     _user: dict[str, Any] = Depends(current_user),
 ) -> dict[str, Any]:
     data, extension = await read_upload(
@@ -417,4 +472,5 @@ async def transcribe(
         extension=extension,
         filename=file.filename or f"voice{extension}",
         language=language,
+        mode=mode,
     )

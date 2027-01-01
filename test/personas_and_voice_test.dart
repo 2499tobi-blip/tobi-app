@@ -309,6 +309,75 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'full-option live mic streams dialect text while speaking, switches dialect modes, and sends on tap without overflow on 360px phone',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final chatService = _RecordingPersonaChatService();
+    final mic = _FakeSnapshotMicRecorder();
+    final stt = _FakeLiveTranscriptionService(
+      liveResult: 'يا زول داير شرح',
+      accurateResult: 'يا زول داير شرح كامل للمشروع',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TobiHomeScreen(
+          showCharacter: false,
+          chatService: chatService,
+          voiceService: _RecordingVoiceService(),
+          voicePlayer: _RecordingVoicePlayer(),
+          micRecorder: mic,
+          transcriptionService: stt,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('تسجيل الصوت بالمايك'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(mic.isRecording, isTrue);
+    expect(find.text('كل اللهجات'), findsOneWidget);
+    expect(find.text('تلقائي'), findsOneWidget);
+    expect(find.text('EN'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    mic.emitLevel(0.42);
+    mic.growSnapshot(4000);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump();
+
+    expect(stt.liveCalls, greaterThanOrEqualTo(1));
+    expect(stt.lastLiveLanguage, 'ar');
+    final fieldAfterLive = tester.widget<TextField>(find.byType(TextField));
+    expect(fieldAfterLive.controller?.text, 'يا زول داير شرح');
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('تلقائي'));
+    await tester.pump();
+    mic.emitLevel(0.5);
+    mic.growSnapshot(4000);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump();
+
+    expect(stt.lastLiveLanguage, 'auto');
+
+    await tester.tap(find.byTooltip('إرسال'));
+    await tester.pumpAndSettle();
+
+    expect(mic.isRecording, isFalse);
+    expect(stt.accurateCalls, 1);
+    expect(stt.lastAccurateLanguage, 'auto');
+    expect(find.text('يا زول داير شرح كامل للمشروع'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('FileToolsScreen renders studio UI cleanly',
       (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -1803,6 +1872,110 @@ class _FakeTranscriptionService implements TranscriptionService {
   }) async {
     calls += 1;
     return result;
+  }
+}
+
+class _FakeSnapshotMicRecorder implements SnapshotMicRecorder {
+  bool _recording = false;
+  int _snapshotSize = 0;
+  final _levelController = StreamController<double>.broadcast();
+  final _liveController = StreamController<String>.broadcast();
+
+  @override
+  bool get isRecording => _recording;
+
+  @override
+  Stream<double> get levelStream => _levelController.stream;
+
+  @override
+  Stream<String> get liveTranscriptStream => _liveController.stream;
+
+  void emitLevel(double level) {
+    _levelController.add(level);
+  }
+
+  void growSnapshot(int deltaBytes) {
+    _snapshotSize += deltaBytes;
+  }
+
+  @override
+  Future<void> startRecording({String languageHint = 'ar'}) async {
+    _recording = true;
+    _snapshotSize = 0;
+  }
+
+  @override
+  Future<RecordedAudio?> snapshotAudio() async {
+    if (!_recording || _snapshotSize <= 0) return null;
+    return RecordedAudio(
+      bytes: Uint8List(_snapshotSize),
+      filename: 'live_chunk.webm',
+    );
+  }
+
+  @override
+  Future<RecordedAudio?> stopRecording() async {
+    _recording = false;
+    return RecordedAudio(
+      bytes: Uint8List(_snapshotSize > 0 ? _snapshotSize : 4000),
+      filename: 'voice_note.webm',
+    );
+  }
+
+  @override
+  Future<void> cancelRecording() async {
+    _recording = false;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_levelController.close());
+    unawaited(_liveController.close());
+  }
+}
+
+class _FakeLiveTranscriptionService implements LiveTranscriptionService {
+  _FakeLiveTranscriptionService({
+    required this.liveResult,
+    required this.accurateResult,
+  });
+
+  final String liveResult;
+  final String accurateResult;
+  int liveCalls = 0;
+  int accurateCalls = 0;
+  String? lastLiveLanguage;
+  String? lastAccurateLanguage;
+
+  @override
+  Future<String> transcribe({
+    required Uint8List audioBytes,
+    required String filename,
+    String language = 'ar',
+  }) {
+    return transcribeWithMode(
+      audioBytes: audioBytes,
+      filename: filename,
+      language: language,
+      mode: 'accurate',
+    );
+  }
+
+  @override
+  Future<String> transcribeWithMode({
+    required Uint8List audioBytes,
+    required String filename,
+    String language = 'ar',
+    String mode = 'accurate',
+  }) async {
+    if (mode == 'live') {
+      liveCalls += 1;
+      lastLiveLanguage = language;
+      return liveResult;
+    }
+    accurateCalls += 1;
+    lastAccurateLanguage = language;
+    return accurateResult;
   }
 }
 

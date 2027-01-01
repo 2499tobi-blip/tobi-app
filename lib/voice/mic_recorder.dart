@@ -32,4 +32,10 @@ abstract interface class MicRecorder {
   void dispose();
 }
 
+/// Optional capability for recorders that can return a valid audio snapshot
+/// while recording is still active (used for real-time Whisper live typing).
+abstract interface class SnapshotMicRecorder implements MicRecorder {
+  Future<RecordedAudio?> snapshotAudio();
+}
+
 MicRecorder createPlatformMicRecorder() => createMicRecorderImpl();
