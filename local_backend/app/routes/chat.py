@@ -114,6 +114,13 @@ def _maybe_device_action_reply(
         reply = f"تم ذلك بنجاح! شغّلت لك {intent['label']}."
     elif kind == "device_control":
         reply = f"حاضر! أنفّذ لك الآن: {intent['label']}."
+    elif intent.get("id") == "whatsapp_chat":
+        cname = intent.get("contact_name") or intent.get("target") or "جهة الاتصال"
+        reply = (
+            f"بكل سرور! أفتح لك واتساب الآن للتواصل مع «{cname}»."
+            if intent.get("phone")
+            else f"بكل سرور! أفتح لك واتساب الآن لاختيار «{cname}» وإرسال رسالتك."
+        )
     else:
         reply = f"بكل سرور! تم تجهيز فتح {intent['label']} مباشرة."
     return {

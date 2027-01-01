@@ -330,3 +330,31 @@ def test_open_app_intent_and_routes(monkeypatch: pytest.MonkeyPatch, tmp_path) -
     restricted.dependency_overrides[actions.current_user] = lambda: {"id": "u1"}
     restricted_client = TestClient(restricted)
     assert restricted_client.post("/actions/open-local-app", json={"target": "calc.exe"}).status_code == 404
+
+
+def test_whatsapp_contact_message_and_expanded_apps() -> None:
+    wa_contact = app_launcher.resolve_device_action("أرسل رسالة إلى حسن في الواتساب")
+    assert wa_contact is not None
+    assert wa_contact["id"] == "whatsapp_chat"
+    assert wa_contact["contact_name"] == "حسن"
+    assert "com.whatsapp" in wa_contact["android_packages"]
+    assert "api.whatsapp.com/send" in wa_contact["url"]
+
+    wa_body = app_launcher.resolve_device_action(
+        "ارسل رسالة إلى حسن في الواتساب نصها السلام عليكم يا هندسة"
+    )
+    assert wa_body is not None
+    assert wa_body["id"] == "whatsapp_chat"
+    assert wa_body["contact_name"] == "حسن"
+    assert wa_body["prefill_text"] == "السلام عليكم يا هندسة"
+
+    wa_num = app_launcher.resolve_device_action("ابعت رسالة واتساب إلى 0912345678")
+    assert wa_num is not None
+    assert wa_num["phone"] == "249912345678"
+    assert wa_num["url"] == "https://wa.me/249912345678"
+
+    cam = app_launcher.resolve_device_action("افتح لي الكاميرا")
+    assert cam is not None and cam["id"] == "camera"
+
+    settings_app = app_launcher.resolve_device_action("افتح الإعدادات")
+    assert settings_app is not None and settings_app["id"] == "settings"

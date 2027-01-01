@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -214,10 +216,24 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         launcherChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "openApp" -> {
+                    val id = call.argument<String>("id") ?: ""
                     val packages = call.argument<List<String>>("packages") ?: emptyList()
                     val target = call.argument<String>("target") ?: ""
                     val url = call.argument<String>("url")
-                    result.success(launchAndroidAppOrUrl(packages, target, url))
+                    val contactName = call.argument<String>("contactName") ?: ""
+                    val phone = call.argument<String>("phone") ?: ""
+                    val prefillText = call.argument<String>("prefillText") ?: ""
+                    result.success(
+                        launchAndroidAppOrUrl(
+                            id = id,
+                            packages = packages,
+                            target = target,
+                            url = url,
+                            contactName = contactName,
+                            phone = phone,
+                            prefillText = prefillText,
+                        )
+                    )
                 }
                 "shareWhatsApp" -> {
                     val phone = call.argument<String>("phone") ?: ""
@@ -392,18 +408,143 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         return mapOf("success" to ok, "message" to msg)
     }
 
+    private fun lookupContactPhone(contactName: String): String? {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted || contactName.isBlank()) return null
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        )
+        return try {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                arrayOf("%${contactName.trim()}%"),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun launchAndroidAppOrUrl(
+        id: String,
         packages: List<String>,
         target: String,
-        url: String?
+        url: String?,
+        contactName: String = "",
+        phone: String = "",
+        prefillText: String = "",
     ): Map<String, Any> {
         val pm = applicationContext.packageManager
+
+        if (id == "whatsapp_chat") {
+            var resolvedPhone = phone.filter { it.isDigit() }
+            if (resolvedPhone.isEmpty() && contactName.isNotBlank()) {
+                val found = lookupContactPhone(contactName)
+                if (!found.isNullOrBlank()) {
+                    var digits = found.filter { it.isDigit() }
+                    if (digits.startsWith("00")) {
+                        digits = digits.drop(2)
+                    } else if (digits.length == 10 && (digits.startsWith("09") || digits.startsWith("01"))) {
+                        digits = "249${digits.drop(1)}"
+                    }
+                    resolvedPhone = digits
+                }
+            }
+            if (resolvedPhone.isNotEmpty()) {
+                val waUri = Uri.parse(
+                    "https://wa.me/$resolvedPhone" +
+                        if (prefillText.isNotBlank()) "?text=${Uri.encode(prefillText)}" else ""
+                )
+                for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+                    val direct = Intent(Intent.ACTION_VIEW, waUri).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (direct.resolveActivity(pm) != null) {
+                        startActivity(direct)
+                        val who = if (contactName.isNotBlank()) contactName else resolvedPhone
+                        return mapOf("launched" to true, "message" to "تم فتح محادثة «$who» في واتساب مباشرة.")
+                    }
+                }
+                startActivity(Intent(Intent.ACTION_VIEW, waUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                return mapOf("launched" to true, "message" to "تم فتح محادثة واتساب مباشرة.")
+            }
+
+            // Open WhatsApp native contact chooser with message pre-filled
+            val msg = prefillText.ifBlank {
+                if (contactName.isNotBlank()) "السلام عليكم يا $contactName" else ""
+            }
+            if (msg.isNotBlank()) {
+                for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_TEXT, msg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (sendIntent.resolveActivity(pm) != null) {
+                        startActivity(sendIntent)
+                        val who = if (contactName.isNotBlank()) contactName else "المستلم"
+                        return mapOf(
+                            "launched" to true,
+                            "message" to "تم فتح واتساب — اختر «$who» للإرسال الفوري."
+                        )
+                    }
+                }
+            }
+        }
+
         for (pkg in packages) {
             val intent = pm.getLaunchIntentForPackage(pkg)
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
                 return mapOf("launched" to true, "message" to "تم فتح التطبيق على جوالك.")
+            }
+        }
+
+        when (id) {
+            "camera" -> {
+                val cam = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (cam.resolveActivity(pm) != null) {
+                    startActivity(cam)
+                    return mapOf("launched" to true, "message" to "تم فتح الكاميرا.")
+                }
+            }
+            "settings" -> {
+                val st = Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(st)
+                return mapOf("launched" to true, "message" to "تم فتح الإعدادات.")
+            }
+            "phone" -> {
+                val dial = Intent(Intent.ACTION_DIAL).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(dial)
+                return mapOf("launched" to true, "message" to "تم فتح تطبيق الاتصال.")
+            }
+            "clock" -> {
+                val clk = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (clk.resolveActivity(pm) != null) {
+                    startActivity(clk)
+                    return mapOf("launched" to true, "message" to "تم فتح الساعة والمنبه.")
+                }
             }
         }
 

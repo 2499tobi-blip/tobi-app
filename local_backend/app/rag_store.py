@@ -348,6 +348,10 @@ def list_rag_documents(user_id: str) -> list[dict[str, Any]]:
 def load_rag_document(user_id: str, doc_id: str) -> dict[str, Any] | None:
     if not doc_id or not doc_id.strip():
         return None
+    if doc_id.strip().startswith("cur_"):
+        from .curriculum_store import load_curriculum_rag_document
+
+        return load_curriculum_rag_document(doc_id.strip())
     path = _doc_path(user_id, doc_id)
     if not path.is_file():
         return None

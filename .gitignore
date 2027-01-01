@@ -25,3 +25,4 @@ local_backend/.env.txt
 local_backend/data/
 local_backend/*.db
 test/GROQ_API_KEY*.txt
+curriculum_downloads/

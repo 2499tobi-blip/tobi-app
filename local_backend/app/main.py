@@ -12,7 +12,7 @@ from .config import Settings, settings
 from .database import initialize_database
 from .email_sender import has_email_delivery_configured
 from .feedback_notifier import has_whatsapp_auto_configured
-from .routes import admin, auth, chat, features, speech, super_tools, tutor
+from .routes import admin, auth, chat, curriculum, features, speech, super_tools, tutor
 from .telemetry import REQUEST_METRICS, maybe_send_admin_alert, record_app_event
 
 
@@ -105,6 +105,7 @@ def create_app(config: Settings = settings) -> FastAPI:
     application.include_router(super_tools.router)
     application.include_router(speech.router)
     application.include_router(tutor.router)
+    application.include_router(curriculum.router)
     if config.enable_file_tools:
         from .routes import images
 

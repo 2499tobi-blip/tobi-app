@@ -56,6 +56,9 @@ class ChatLaunchAction {
     this.minute,
     this.seconds,
     this.command,
+    this.contactName,
+    this.phone,
+    this.prefillText,
   });
 
   final String type;
@@ -70,6 +73,9 @@ class ChatLaunchAction {
   final int? minute;
   final int? seconds;
   final String? command;
+  final String? contactName;
+  final String? phone;
+  final String? prefillText;
 
   factory ChatLaunchAction.fromJson(Map<String, dynamic> json) {
     final rawPackages = json['android_packages'];
@@ -89,6 +95,9 @@ class ChatLaunchAction {
       minute: (json['minute'] as num?)?.toInt(),
       seconds: (json['seconds'] as num?)?.toInt(),
       command: json['command'] as String?,
+      contactName: json['contact_name'] as String?,
+      phone: json['phone'] as String?,
+      prefillText: json['prefill_text'] as String?,
     );
   }
 }

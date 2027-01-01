@@ -24,6 +24,7 @@ flutter:
     - assets/fonts/OFL.txt
     - assets/characters/
     - assets/branding/
+    - assets/curriculum/sudan_primary_catalog.json
   fonts:
     - family: NotoSansArabic
       fonts:

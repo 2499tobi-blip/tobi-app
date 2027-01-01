@@ -600,6 +600,54 @@ void main() {
   });
 
   testWidgets(
+      'Sudanese primary curriculum browses grades, subjects, books and links book RAG into workspace on 360px phone',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TutorScreen(
+          voiceService: _RecordingVoiceService(),
+          voicePlayer: _RecordingVoicePlayer(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('ابتدائي / أساس'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('المنهج السوداني — المرحلة الابتدائية'), findsOneWidget);
+    expect(find.text('الصف الأول الابتدائي'), findsOneWidget);
+    await tester.ensureVisible(find.text('الصف السادس الابتدائي'));
+    expect(find.text('الصف السادس الابتدائي'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('الصف الأول الابتدائي'));
+    await tester.tap(find.text('الصف الأول الابتدائي'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('مادة اللغة العربية'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('مادة اللغة العربية'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ذاكر مع توبي'), findsWidgets);
+    expect(find.text('فتح PDF'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('ذاكر مع توبي').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('فتح الكتاب PDF'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
       'TobiHomeScreen opens Tobi Live, executes alarms and device scroll controls',
       (WidgetTester tester) async {
     final chatService = _EmotionChatService();
@@ -732,6 +780,83 @@ void main() {
 
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('09:58'), findsOneWidget);
+  });
+
+  testWidgets(
+      'LiveAssistantDialog renders SudanFalconLiveOrb, streams live mic, opens WhatsApp & messages Hassan cleanly on 360px phone',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final live = _FakeLiveCapabilities();
+    final mic = _FakeSnapshotMicRecorder();
+    final launcher = _RecordingAppLauncher();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiveAssistantDialog(
+            live: live,
+            micRecorder: mic,
+            appLauncher: launcher,
+            onSpeakText: (_) async {},
+            onExecuteChatCommand: (_) async {},
+            onTranscribeAudioWithMode: (
+              bytes,
+              filename, {
+              required String language,
+              required String mode,
+            }) async {
+              return mode == 'live' ? 'افتح الواتس' : 'افتح الواتساب';
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(find.byTooltip('أمر صوتي بالمايك بدون كتابة'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 1) Command to message Hassan on WhatsApp executes directly inside Live Mode
+    await tester.enterText(
+      find.byType(TextField),
+      'أرسل رسالة إلى حسن في الواتساب نصها كيفك يا هندسة',
+    );
+    await tester.tap(find.byTooltip('تنفيذ الأمر'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(launcher.calls, hasLength(1));
+    expect(launcher.calls.last.id, 'whatsapp_chat');
+    expect(launcher.calls.last.contactName, 'حسن');
+    expect(launcher.calls.last.prefillText, 'كيفك يا هندسة');
+    expect(find.text('فتح واتساب • حسن الآن'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 2) Live Mic streams partial words and opens WhatsApp on stop
+    await tester.tap(find.byTooltip('أمر صوتي بالمايك بدون كتابة'));
+    await tester.pump();
+    expect(mic.isRecording, isTrue);
+
+    mic.emitLevel(0.5);
+    mic.growSnapshot(4200);
+    await tester.pump(const Duration(milliseconds: 1450));
+    await tester.pump();
+
+    expect(find.text('افتح الواتس'), findsWidgets);
+
+    await tester.tap(find.byTooltip('إيقاف وتنفيذ الأمر الصوتي'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(mic.isRecording, isFalse);
+    expect(launcher.calls, hasLength(2));
+    expect(launcher.calls.last.id, 'whatsapp');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

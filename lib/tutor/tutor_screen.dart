@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../features/features_api.dart';
 import '../local_api.dart';
+import '../platform/app_launcher.dart';
 import '../platform/file_saver.dart';
 import '../settings/app_preferences.dart';
 import '../ui/glass_chrome.dart';
@@ -22,6 +23,7 @@ import 'mistake_vault_sheet.dart';
 import 'pomodoro_focus_sheet.dart';
 import 'slide_deck_sheet.dart';
 import 'study_planner_sheet.dart';
+import 'sudan_curriculum.dart';
 import 'tutor_catalog.dart';
 import 'tutor_study_widgets.dart';
 
@@ -84,7 +86,13 @@ class TutorScreen extends StatefulWidget {
   State<TutorScreen> createState() => _TutorScreenState();
 }
 
-enum _TutorView { catalog, collegeMajors, workspace }
+enum _TutorView {
+  catalog,
+  collegeMajors,
+  primaryGradeSubjects,
+  primarySubjectResources,
+  workspace,
+}
 
 class _TutorScreenState extends State<TutorScreen> {
   final _topicController = TextEditingController();
@@ -110,6 +118,13 @@ class _TutorScreenState extends State<TutorScreen> {
   String _selectedFacultyId = 'all';
   String _selectedMajorId = 'cs';
   bool _useManualPrimary = false;
+  SudanPrimaryCurriculum? _sudanCurriculum;
+  bool _loadingCurriculum = false;
+  int _selectedPrimaryGrade = 1;
+  String _selectedPrimarySubjectId = '';
+  String _primaryResourceKindFilter = 'all';
+  final _primarySearchController = TextEditingController();
+  CurriculumResourceItem? _activeCurriculumItem;
   String _explainStyle = 'step_by_step';
   int _quizQuestionCount = 10;
   int _flashcardCount = 8;
@@ -165,10 +180,68 @@ class _TutorScreenState extends State<TutorScreen> {
     _primarySubjectController.addListener(_handleTextChange);
     _majorSearchController.addListener(_handleTextChange);
     _customMajorController.addListener(_handleTextChange);
+    _primarySearchController.addListener(_handleTextChange);
+    _sudanCurriculum = SudanPrimaryCurriculumStore.instance.loadSync();
     if (widget.onGenerateQuiz == null && widget.onGenerateFlashcards == null) {
+      _loadSudanPrimaryCurriculum();
       _loadRagDocuments();
       _refreshStudyStats();
     }
+  }
+
+  Future<void> _loadSudanPrimaryCurriculum() async {
+    if (_loadingCurriculum) return;
+    _loadingCurriculum = true;
+    try {
+      final loaded = await SudanPrimaryCurriculumStore.instance.load();
+      if (mounted) {
+        setState(() {
+          _sudanCurriculum = loaded;
+          _loadingCurriculum = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadingCurriculum = false);
+      }
+    }
+  }
+
+  Future<void> _openCurriculumPdf(CurriculumResourceItem item) async {
+    final url = SudanPrimaryCurriculumStore.instance.resolvePdfUrl(item);
+    final ok = await createPlatformAppLauncher().openExternalUrl(url);
+    if (!ok && mounted) {
+      _toast(_en
+          ? 'Could not open PDF link in browser.'
+          : 'تعذر فتح رابط ملف PDF في المتصفح.');
+    }
+  }
+
+  void _studyCurriculumItem(CurriculumResourceItem item) {
+    final en = _en;
+    setState(() {
+      _useManualPrimary = false;
+      _activeCurriculumItem = item;
+      _primarySubjectController.text =
+          '${item.subjectLabel} — ${item.gradeLabel}';
+      if (item.hasRag) {
+        _activeRagDoc = {
+          'doc_id': item.ragDocId,
+          'filename': item.title,
+          'format': 'pdf',
+          'chunk_count': item.chunkCount,
+        };
+      }
+      if (_topicController.text.trim().isEmpty) {
+        final prompt = en
+            ? 'Explain the key lessons from ${item.title}'
+            : 'اشرح لي أهم دروس ${item.title}';
+        _topicController.text = prompt;
+        _topicController.selection =
+            TextSelection.collapsed(offset: prompt.length);
+      }
+      _view = _TutorView.workspace;
+    });
   }
 
   Future<void> _loadRagDocuments() async {
@@ -481,10 +554,12 @@ class _TutorScreenState extends State<TutorScreen> {
     _primarySubjectController.removeListener(_handleTextChange);
     _majorSearchController.removeListener(_handleTextChange);
     _customMajorController.removeListener(_handleTextChange);
+    _primarySearchController.removeListener(_handleTextChange);
     _topicController.dispose();
     _primarySubjectController.dispose();
     _majorSearchController.dispose();
     _customMajorController.dispose();
+    _primarySearchController.dispose();
     _answerController.dispose();
     if (_ownsPlayer) _player.dispose();
     super.dispose();
@@ -592,6 +667,10 @@ class _TutorScreenState extends State<TutorScreen> {
 
   List<String> get _activeQuickTopics {
     if (_level == 'beginner') {
+      final cur = _activeCurriculumItem;
+      if (cur != null && cur.topics.isNotEmpty) {
+        return cur.topics;
+      }
       final label = _effectiveSubjectLabel;
       if (_en) {
         return [
@@ -1262,7 +1341,10 @@ class _TutorScreenState extends State<TutorScreen> {
                 icon: stage.$3,
                 selected: _level == stage.$1,
                 accent: accent,
-                onTap: () => setState(() => _level = stage.$1),
+                onTap: () => setState(() {
+                  _level = stage.$1;
+                  _view = _TutorView.catalog;
+                }),
               ),
             ),
         ],
@@ -2111,12 +2193,16 @@ class _TutorScreenState extends State<TutorScreen> {
           constraints: const BoxConstraints(maxWidth: 840),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),
-            child: _view == _TutorView.workspace
-                ? _buildTutorWorkspaceView(
-                    context, en, lesson, steps, phrases, accent)
-                : _view == _TutorView.collegeMajors
-                    ? _buildCollegeMajorsView(en, accent)
-                    : _buildTutorCatalogHub(context, en, accent),
+            child: switch (_view) {
+              _TutorView.workspace => _buildTutorWorkspaceView(
+                  context, en, lesson, steps, phrases, accent),
+              _TutorView.collegeMajors => _buildCollegeMajorsView(en, accent),
+              _TutorView.primaryGradeSubjects =>
+                _buildPrimaryGradeSubjectsView(en, accent),
+              _TutorView.primarySubjectResources =>
+                _buildPrimarySubjectResourcesView(en, accent),
+              _TutorView.catalog => _buildTutorCatalogHub(context, en, accent),
+            },
           ),
         ),
       ),
@@ -2222,42 +2308,7 @@ class _TutorScreenState extends State<TutorScreen> {
             const SizedBox(height: 8),
           ],
         ] else ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              en ? 'Choose School Subject' : 'اختر المادة الدراسية',
-              style: const TextStyle(
-                color: GeminiPalette.textSecondary,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          for (final s in TutorCatalog.primarySubjectSuggestions) ...[
-            _TutorNavTile(
-              icon: Icons.menu_book_rounded,
-              accent: accent,
-              title: TutorCatalog.primarySuggestionLabel(s, en),
-              subtitle: en ? 'Primary study session' : 'اضغط لبدء المذاكرة والتمارين',
-              onTap: () => setState(() {
-                _useManualPrimary = false;
-                _primarySubjectController.text = s;
-                _view = _TutorView.workspace;
-              }),
-            ),
-            const SizedBox(height: 8),
-          ],
-          _TutorNavTile(
-            icon: Icons.edit_rounded,
-            accent: const Color(0xFF38BDF8),
-            title: en ? 'Other Subject (Type Manually)' : 'مادة أخرى (إدخال يدوي)',
-            subtitle: en ? 'Write any subject name inside' : 'أدخل اسم المادة بالداخل',
-            onTap: () => setState(() {
-              _useManualPrimary = true;
-              _primarySubjectController.clear();
-              _view = _TutorView.workspace;
-            }),
-          ),
+          ..._buildSudanPrimaryCatalogItems(en, accent),
         ],
         const SizedBox(height: 12),
         Divider(height: 1, color: GeminiPalette.hairline.withValues(alpha: 0.45)),
@@ -2295,6 +2346,581 @@ class _TutorScreenState extends State<TutorScreen> {
           },
         ),
       ],
+    );
+  }
+
+  List<Widget> _buildSudanPrimaryCatalogItems(bool en, Color accent) {
+    final cur = _sudanCurriculum;
+    final query = _primarySearchController.text.trim();
+    final searchResults = cur != null && query.isNotEmpty
+        ? cur.search(query)
+        : const <CurriculumResourceItem>[];
+
+    return [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+              accent.withValues(alpha: 0.08),
+            ],
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(
+                Icons.school_rounded,
+                color: Color(0xFF38BDF8),
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    en
+                        ? 'Sudanese Curriculum — Primary'
+                        : 'المنهج السوداني — المرحلة الابتدائية',
+                    style: const TextStyle(
+                      color: GeminiPalette.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    cur != null && cur.totalItems > 0
+                        ? (en
+                            ? '${cur.grades.length} grades • ${cur.totalItems} books, exams & summaries'
+                            : '${cur.grades.length} صفوف • ${cur.totalItems} كتاباً وامتحاناً وملخصاً (${cur.indexedRagCount} جاهز للمذاكرة الذكية)')
+                        : (en
+                            ? 'Loading Sudanese primary curriculum...'
+                            : 'جارٍ تحميل مكتبة المنهج السوداني...'),
+                    style: const TextStyle(
+                      color: GeminiPalette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _primarySearchController,
+        style: const TextStyle(color: GeminiPalette.textPrimary, fontSize: 13.5),
+        decoration: InputDecoration(
+          hintText: en
+              ? 'Search primary books, exams, or worksheets...'
+              : 'ابحث في كتب وامتحانات الابتدائي...',
+          prefixIcon: const Icon(Icons.search_rounded, size: 19),
+          suffixIcon: query.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => _primarySearchController.clear(),
+                )
+              : null,
+          filled: true,
+          fillColor: GeminiPalette.surface,
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (query.isNotEmpty) ...[
+        if (searchResults.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              en
+                  ? 'No matching books or exams found.'
+                  : 'لا توجد نتائج مطابقة لهذا البحث.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: GeminiPalette.textSecondary),
+            ),
+          )
+        else
+          for (final item in searchResults.take(25)) ...[
+            _buildCurriculumResourceCard(item, en),
+            const SizedBox(height: 8),
+          ],
+      ] else if (cur != null && cur.grades.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            en ? 'Choose Primary Grade' : 'اختر الصف الابتدائي',
+            style: const TextStyle(
+              color: GeminiPalette.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        for (var i = 0; i < cur.grades.length; i += 2) ...[
+          Row(
+            children: [
+              Expanded(
+                child: _buildPrimaryGradeCard(cur.grades[i], en),
+              ),
+              const SizedBox(width: 8),
+              if (i + 1 < cur.grades.length)
+                Expanded(
+                  child: _buildPrimaryGradeCard(cur.grades[i + 1], en),
+                )
+              else
+                const Spacer(),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+      ] else ...[
+        for (final s in TutorCatalog.primarySubjectSuggestions) ...[
+          _TutorNavTile(
+            icon: Icons.menu_book_rounded,
+            accent: accent,
+            title: TutorCatalog.primarySuggestionLabel(s, en),
+            subtitle:
+                en ? 'Primary study session' : 'اضغط لبدء المذاكرة والتمارين',
+            onTap: () => setState(() {
+              _useManualPrimary = false;
+              _activeCurriculumItem = null;
+              _primarySubjectController.text = s;
+              _view = _TutorView.workspace;
+            }),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+      const SizedBox(height: 4),
+      _TutorNavTile(
+        icon: Icons.edit_rounded,
+        accent: const Color(0xFF38BDF8),
+        title: en ? 'Other Subject (Type Manually)' : 'مادة أخرى (إدخال يدوي)',
+        subtitle: en ? 'Write any subject name inside' : 'أدخل اسم المادة بالداخل',
+        onTap: () => setState(() {
+          _useManualPrimary = true;
+          _activeCurriculumItem = null;
+          _primarySubjectController.clear();
+          _view = _TutorView.workspace;
+        }),
+      ),
+    ];
+  }
+
+  Color _gradeAccent(int grade) => switch (grade) {
+        1 => const Color(0xFF38BDF8),
+        2 => const Color(0xFF34D399),
+        3 => const Color(0xFFFBBF24),
+        4 => const Color(0xFFFB923C),
+        5 => const Color(0xFFA78BFA),
+        _ => const Color(0xFFF472B6),
+      };
+
+  Widget _buildPrimaryGradeCard(CurriculumGradeGroup g, bool en) {
+    final color = _gradeAccent(g.grade);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => setState(() {
+          _selectedPrimaryGrade = g.grade;
+          _view = _TutorView.primaryGradeSubjects;
+        }),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: GeminiPalette.surface.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: color.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.class_rounded, size: 18, color: color),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      g.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: GeminiPalette.textPrimary,
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      en
+                          ? '${g.subjects.length} subj • ${g.totalItems} files'
+                          : '${g.subjects.length} مواد • ${g.totalItems} ملفات',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: GeminiPalette.textMuted,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPrimaryGradeSubjectsView(bool en, Color accent) {
+    final grade = _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
+    if (grade == null) {
+      return _buildTutorCatalogHub(context, en, accent);
+    }
+    return ListView(
+      key: ValueKey('primary_grade_${grade.grade}'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 14 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => setState(() => _view = _TutorView.catalog),
+              style: FilledButton.styleFrom(
+                backgroundColor: GeminiPalette.surfaceHigh,
+                foregroundColor: GeminiPalette.textPrimary,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(
+                en ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(en ? 'Grades' : 'الصفوف'),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                grade.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _gradeAccent(grade.grade),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final sub in grade.subjects) ...[
+          _TutorNavTile(
+            icon: sub.icon,
+            accent: sub.accent,
+            title: sub.label,
+            subtitle: _subjectCountsSubtitle(sub, en),
+            onTap: () => setState(() {
+              _selectedPrimarySubjectId = sub.id;
+              _primaryResourceKindFilter = 'all';
+              _view = _TutorView.primarySubjectResources;
+            }),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  String _subjectCountsSubtitle(CurriculumSubjectGroup sub, bool en) {
+    final parts = <String>[];
+    if (sub.bookCount > 0) {
+      parts.add(en ? '${sub.bookCount} books' : '${sub.bookCount} كتب');
+    }
+    if (sub.solutionCount > 0) {
+      parts.add(
+          en ? '${sub.solutionCount} solved' : '${sub.solutionCount} حلول');
+    }
+    if (sub.examCount > 0) {
+      parts.add(en ? '${sub.examCount} exams' : '${sub.examCount} امتحانات');
+    }
+    if (sub.summaryCount > 0) {
+      parts.add(en
+          ? '${sub.summaryCount} summaries'
+          : '${sub.summaryCount} ملخصات/أوراق');
+    }
+    if (parts.isEmpty) {
+      return en ? '${sub.items.length} files' : '${sub.items.length} ملفات';
+    }
+    return parts.join(' • ');
+  }
+
+  Widget _buildPrimarySubjectResourcesView(bool en, Color accent) {
+    final grade = _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
+    CurriculumSubjectGroup? subject;
+    if (grade != null) {
+      for (final s in grade.subjects) {
+        if (s.id == _selectedPrimarySubjectId) {
+          subject = s;
+          break;
+        }
+      }
+    }
+    if (grade == null || subject == null) {
+      return _buildPrimaryGradeSubjectsView(en, accent);
+    }
+    final activeSubject = subject;
+    final items = _primaryResourceKindFilter == 'all'
+        ? activeSubject.items
+        : activeSubject.items
+            .where((it) => it.kind == _primaryResourceKindFilter)
+            .toList(growable: false);
+
+    final availableKinds = <(String, String)>[
+      ('all', en ? 'All (${activeSubject.items.length})' : 'الكل (${activeSubject.items.length})'),
+      if (activeSubject.bookCount > 0)
+        ('book', en ? 'Textbooks (${activeSubject.bookCount})' : 'الكتب (${activeSubject.bookCount})'),
+      if (activeSubject.solutionCount > 0)
+        ('solution', en ? 'Solutions (${activeSubject.solutionCount})' : 'الحلول (${activeSubject.solutionCount})'),
+      if (activeSubject.examCount > 0)
+        ('exam', en ? 'Exams (${activeSubject.examCount})' : 'الامتحانات (${activeSubject.examCount})'),
+      if (activeSubject.summaryCount > 0)
+        ('summary', en ? 'Summaries (${activeSubject.summaryCount})' : 'الملخصات (${activeSubject.summaryCount})'),
+    ];
+
+    return ListView(
+      key: ValueKey('primary_res_${grade.grade}_${activeSubject.id}'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 14 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () =>
+                  setState(() => _view = _TutorView.primaryGradeSubjects),
+              style: FilledButton.styleFrom(
+                backgroundColor: GeminiPalette.surfaceHigh,
+                foregroundColor: GeminiPalette.textPrimary,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(
+                en ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(en ? 'Subjects' : 'المواد'),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '${activeSubject.label} • ${grade.label}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: activeSubject.accent,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            _useManualPrimary = false;
+            _activeCurriculumItem = null;
+            _primarySubjectController.text =
+                '${activeSubject.label} — ${grade.label}';
+            _view = _TutorView.workspace;
+          }),
+          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+          label: Text(en
+              ? 'General Study Session in ${activeSubject.label}'
+              : 'مذاكرة عامة مع توبي في ${activeSubject.label}'),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final k in availableKinds)
+              ChoiceChip(
+                label: Text(k.$2, style: const TextStyle(fontSize: 11.5)),
+                selected: _primaryResourceKindFilter == k.$1,
+                selectedColor: activeSubject.accent.withValues(alpha: 0.25),
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) =>
+                    setState(() => _primaryResourceKindFilter = k.$1),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        for (final item in items) ...[
+          _buildCurriculumResourceCard(item, en),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCurriculumResourceCard(CurriculumResourceItem item, bool en) {
+    final metaParts = <String>[
+      if (item.pages > 0) (en ? '${item.pages} pages' : '${item.pages} صفحة'),
+      if (item.sizeMb > 0) '${item.sizeMb.toStringAsFixed(1)} MB',
+    ];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: GeminiPalette.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: item.kindAccent.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: item.kindAccent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(item.kindIcon, size: 13, color: item.kindAccent),
+                    const SizedBox(width: 4),
+                    Text(
+                      item.kindLabel(en),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: item.kindAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (item.hasRag)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF064E3B),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: const Color(0xFF34D399).withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: Text(
+                    en ? 'RAG Ready' : 'RAG جاهز',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF6EE7B7),
+                    ),
+                  ),
+                ),
+              if (metaParts.isNotEmpty)
+                Text(
+                  metaParts.join(' • '),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: GeminiPalette.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            item.title,
+            style: const TextStyle(
+              color: GeminiPalette.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              height: 1.4,
+            ),
+          ),
+          if (item.gradeLabel.isNotEmpty &&
+              _primarySearchController.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${item.gradeLabel} • ${item.subjectLabel}',
+              style: const TextStyle(
+                color: GeminiPalette.textSecondary,
+                fontSize: 11.5,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: () => _studyCurriculumItem(item),
+                style: FilledButton.styleFrom(
+                  backgroundColor: item.kindAccent.withValues(alpha: 0.2),
+                  foregroundColor: GeminiPalette.textPrimary,
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                label: Text(en ? 'Study with Tobi' : 'ذاكر مع توبي'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openCurriculumPdf(item),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                label: Text(en ? 'Open PDF' : 'فتح PDF'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -2544,9 +3170,13 @@ class _TutorScreenState extends State<TutorScreen> {
           children: [
             FilledButton.tonalIcon(
               onPressed: () => setState(() {
-                _view = _level == 'advanced'
-                    ? _TutorView.collegeMajors
-                    : _TutorView.catalog;
+                if (_level == 'advanced') {
+                  _view = _TutorView.collegeMajors;
+                } else if (_activeCurriculumItem != null) {
+                  _view = _TutorView.primarySubjectResources;
+                } else {
+                  _view = _TutorView.catalog;
+                }
               }),
               style: FilledButton.styleFrom(
                 backgroundColor: GeminiPalette.surfaceHigh,
@@ -2604,6 +3234,37 @@ class _TutorScreenState extends State<TutorScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_level == 'beginner' && _activeCurriculumItem != null) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Chip(
+                      avatar: Icon(
+                        Icons.menu_book_rounded,
+                        size: 16,
+                        color: _activeCurriculumItem!.kindAccent,
+                      ),
+                      label: Text(
+                        _activeCurriculumItem!.title,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.picture_as_pdf_rounded,
+                        size: 16,
+                        color: Color(0xFFF43F5E),
+                      ),
+                      label: Text(en ? 'Open Book PDF' : 'فتح الكتاب PDF'),
+                      onPressed: () =>
+                          _openCurriculumPdf(_activeCurriculumItem!),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               if (_level == 'beginner' && _useManualPrimary) ...[
                 _buildPrimaryManualSubjectInput(),
                 const SizedBox(height: 12),

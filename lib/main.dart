@@ -1958,8 +1958,29 @@ class _TobiHomeScreenState extends State<TobiHomeScreen> {
             _transcriptionService.transcribe(
           audioBytes: bytes,
           filename: filename,
-          language: 'ar',
+          language: _micLanguageMode,
         ),
+        onTranscribeAudioWithMode: (
+          bytes,
+          filename, {
+          required String language,
+          required String mode,
+        }) {
+          final svc = _transcriptionService;
+          if (svc is LiveTranscriptionService) {
+            return svc.transcribeWithMode(
+              audioBytes: bytes,
+              filename: filename,
+              language: language,
+              mode: mode,
+            );
+          }
+          return svc.transcribe(
+            audioBytes: bytes,
+            filename: filename,
+            language: language,
+          );
+        },
         onSpeakText: (txt) async {
           if (_autoSpeak) {
             await _speakMessage(txt.hashCode, txt);

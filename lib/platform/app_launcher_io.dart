@@ -20,9 +20,13 @@ class _IoAppLauncher implements AppLauncher {
         final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
           'openApp',
           {
+            'id': action.id,
             'packages': action.androidPackages,
             'target': action.target,
             'url': action.url,
+            'contactName': action.contactName,
+            'phone': action.phone,
+            'prefillText': action.prefillText,
           },
         );
         final launched = raw?['launched'] == true;

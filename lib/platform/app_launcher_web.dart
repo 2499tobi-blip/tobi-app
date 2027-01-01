@@ -50,6 +50,7 @@ extension type _JsClipboardItem._(JSObject _) implements JSObject {
 
 extension type _JsNavigator._(JSObject _) implements JSObject {
   external _JsClipboard? get clipboard;
+  external String get userAgent;
 }
 
 extension type _JsClipboard._(JSObject _) implements JSObject {
@@ -58,6 +59,18 @@ extension type _JsClipboard._(JSObject _) implements JSObject {
 
 class _WebAppLauncher implements AppLauncher {
   const _WebAppLauncher();
+
+  bool get _isMobileBrowser {
+    try {
+      final ua = (_jsNavigator?.userAgent ?? '').toLowerCase();
+      return ua.contains('android') ||
+          ua.contains('iphone') ||
+          ua.contains('ipad') ||
+          ua.contains('mobile');
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Future<AppLaunchOutcome> launch(ChatLaunchAction action) async {
@@ -86,7 +99,31 @@ class _WebAppLauncher implements AppLauncher {
       }
     }
 
-    final url = action.url;
+    var url = action.url;
+    if (action.id == 'whatsapp') {
+      url = _isMobileBrowser
+          ? 'https://api.whatsapp.com/send'
+          : 'https://web.whatsapp.com';
+    } else if (action.id == 'whatsapp_chat') {
+      if (action.phone != null && action.phone!.trim().isNotEmpty) {
+        final digits = action.phone!.replaceAll(RegExp(r'\D'), '');
+        final txt = (action.prefillText ?? '').trim();
+        url = 'https://wa.me/$digits'
+            '${txt.isNotEmpty ? '?text=${Uri.encodeQueryComponent(txt)}' : ''}';
+      } else {
+        final contact = (action.contactName ?? action.target).trim();
+        final txt = (action.prefillText ?? '').trim();
+        final body = txt.isNotEmpty
+            ? txt
+            : (contact.isNotEmpty ? 'السلام عليكم يا $contact' : '');
+        url = body.isNotEmpty
+            ? 'https://api.whatsapp.com/send?text=${Uri.encodeQueryComponent(body)}'
+            : (_isMobileBrowser
+                ? 'https://api.whatsapp.com/send'
+                : 'https://web.whatsapp.com');
+      }
+    }
+
     if (url == null || url.isEmpty) {
       if (action.windowsExecutable != null) {
         try {
@@ -115,8 +152,9 @@ class _WebAppLauncher implements AppLauncher {
       );
     }
 
-    final handle = _jsWindowOpen(parsed.toString(), '_blank', 'noopener,noreferrer');
-    if (handle == null) {
+    // Use anchor click + window.open fallback cleanly so mobile browsers route Universal/App Links
+    final opened = _triggerLinkAnchor(parsed.toString(), newTab: true);
+    if (!opened) {
       return AppLaunchOutcome(
         launched: false,
         message: 'المتصفح حجب النافذة المنبثقة — اضغط زر "فتح ${action.label}" أدناه.',
@@ -124,7 +162,9 @@ class _WebAppLauncher implements AppLauncher {
     }
     return AppLaunchOutcome(
       launched: true,
-      message: 'تم فتح ${action.label} في تبويب جديد.',
+      message: action.id == 'whatsapp_chat'
+          ? 'تم فتح واتساب — اختر «${action.contactName ?? action.target}» لإرسال رسالتك.'
+          : 'تم فتح ${action.label} مباشرة.',
     );
   }
 

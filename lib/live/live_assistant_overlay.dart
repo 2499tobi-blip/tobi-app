@@ -13,6 +13,8 @@ import '../platform/app_launcher.dart';
 import '../platform/live_capabilities.dart';
 import '../settings/app_preferences.dart';
 import '../voice/mic_recorder.dart';
+import 'live_command_parser.dart';
+import 'sudan_falcon_live_orb.dart';
 
 class DraggableFloatingTobiOrb extends StatefulWidget {
   const DraggableFloatingTobiOrb({
@@ -73,55 +75,28 @@ class _DraggableFloatingTobiOrbState extends State<DraggableFloatingTobiOrb> {
                 ? 'Tobi Live (Screen Vision, Control, Songs, Voice Commands)'
                 : 'توبي لايف (رؤية الشاشة، تحكم، أغاني، أوامر صوتية)',
             child: Material(
-            type: MaterialType.transparency,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              mouseCursor: SystemMouseCursors.click,
-              onTap: () {
-                if (!_dragged) {
-                  widget.onTap();
-                }
-              },
-              child: Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E1F20),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: widget.isListening
-                        ? const Color(0xFF81C995)
-                        : const Color(0xFFA8C7FA).withValues(alpha: 0.72),
-                    width: 2.0,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (widget.isListening
-                              ? const Color(0xFF81C995)
-                              : const Color(0xFF4285F4))
-                          .withValues(alpha: 0.28),
-                      blurRadius: 16,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: ClipOval(
-                  child: Image.asset(
-                    'assets/branding/tobi_orb.png',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const CircleAvatar(
-                      backgroundColor: Color(0xFF1E1F20),
-                      child:
-                          Icon(Icons.auto_awesome, color: Color(0xFFA8C7FA)),
-                    ),
-                  ),
+              type: MaterialType.transparency,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                mouseCursor: SystemMouseCursors.click,
+                onTap: () {
+                  if (!_dragged) {
+                    widget.onTap();
+                  }
+                },
+                child: SudanFalconLiveOrb(
+                  size: 62,
+                  allowContinuousIdleLoop: false,
+                  state: widget.isListening
+                      ? SudanLiveOrbState.listening
+                      : SudanLiveOrbState.idle,
+                  micLevel: widget.isListening ? 0.55 : 0.15,
                 ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -157,6 +132,7 @@ class LiveAssistantDialog extends StatefulWidget {
     this.initialWakeEnabled = false,
     this.onToggleWakeWord,
     this.onTranscribeAudio,
+    this.onTranscribeAudioWithMode,
   });
 
   final LiveCapabilities live;
@@ -168,6 +144,12 @@ class LiveAssistantDialog extends StatefulWidget {
   final Future<void> Function(bool enabled)? onToggleWakeWord;
   final Future<String> Function(Uint8List audioBytes, String filename)?
       onTranscribeAudio;
+  final Future<String> Function(
+    Uint8List audioBytes,
+    String filename, {
+    required String language,
+    required String mode,
+  })? onTranscribeAudioWithMode;
 
   @override
   State<LiveAssistantDialog> createState() => _LiveAssistantDialogState();
@@ -186,11 +168,31 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   bool _voiceMatchEnrolled = false;
   bool _showVoiceMatchSetup = false;
   bool _trainingVoiceMatch = false;
+  bool _showControlsDrawer = false;
+
   Uint8List? _lastFrameBytes;
   String? _statusText;
+  String _liveCaption = '';
+  String _liveLangMode = 'ar'; // 'ar' | 'auto' | 'en'
   Map<String, dynamic>? _songResult;
+  ChatLaunchAction? _lastLaunchAction;
 
-  // Live visual Clock Action Cards (Alarm & Countdown Timer matching Gemini Live video)
+  // Real-time mic streaming + VAD state
+  double _liveMicLevel = 0.0;
+  StreamSubscription<double>? _micLevelSub;
+  StreamSubscription<String>? _liveTranscriptSub;
+  Timer? _liveChunkTimer;
+  Timer? _vadCheckTimer;
+  bool _liveChunkInFlight = false;
+  bool _heardSpeechSinceSnapshot = false;
+  bool _heardAnySpeechInTurn = false;
+  DateTime _micStartedAt = DateTime.now();
+  DateTime _lastSpeechAt = DateTime.now();
+  int _lastSnapshotBytes = 0;
+  int _micSessionId = 0;
+  bool _stoppingVoiceCmd = false;
+
+  // Live visual Clock Action Cards (Alarm & Countdown Timer matching Gemini Live)
   _LiveClockAction? _activeAlarm;
   bool _alarmEnabled = true;
   _LiveClockAction? _activeTimer;
@@ -204,6 +206,24 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   @override
   void initState() {
     super.initState();
+    _micLevelSub = widget.micRecorder.levelStream.listen((level) {
+      if (!mounted) return;
+      setState(() => _liveMicLevel = level);
+      if (_listeningVoiceCmd && level >= 0.06) {
+        _heardSpeechSinceSnapshot = true;
+        _heardAnySpeechInTurn = true;
+        _lastSpeechAt = DateTime.now();
+      }
+    });
+    _liveTranscriptSub =
+        widget.micRecorder.liveTranscriptStream.listen((partial) {
+      if (!_listeningVoiceCmd || !mounted) return;
+      final clean = partial.trim();
+      if (clean.isEmpty) return;
+      _heardAnySpeechInTurn = true;
+      _lastSpeechAt = DateTime.now();
+      _applyLivePartial(clean);
+    });
     unawaited(_loadVoiceMatchState());
   }
 
@@ -220,22 +240,43 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
   @override
   void dispose() {
     _countdownTicker?.cancel();
+    _liveChunkTimer?.cancel();
+    _vadCheckTimer?.cancel();
+    unawaited(_micLevelSub?.cancel());
+    unawaited(_liveTranscriptSub?.cancel());
     _questionController.dispose();
     super.dispose();
   }
 
-  String _normalizeDigits(String input) {
-    const src = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
-    const dst = '01234567890123456789';
-    var out = input;
-    for (var i = 0; i < src.length; i++) {
-      out = out.replaceAll(src[i], dst[i]);
+  void _applyLivePartial(String text) {
+    _liveCaption = text;
+    _questionController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  Future<String> _transcribeAudio(
+    Uint8List bytes,
+    String filename, {
+    required String mode,
+  }) async {
+    if (widget.onTranscribeAudioWithMode != null) {
+      return widget.onTranscribeAudioWithMode!(
+        bytes,
+        filename,
+        language: _liveLangMode,
+        mode: mode,
+      );
     }
-    return out;
+    if (widget.onTranscribeAudio != null) {
+      return widget.onTranscribeAudio!(bytes, filename);
+    }
+    return '';
   }
 
   _LiveClockAction? _parseLocalClockAction(String rawText) {
-    final normalized = _normalizeDigits(rawText.trim());
+    final normalized = LiveCommandParser.normalizeDigits(rawText.trim());
     if (normalized.isEmpty) return null;
 
     final timerHint = RegExp(
@@ -376,6 +417,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     final txt = rawCommand.trim();
     if (txt.isEmpty) return;
 
+    // 1) Local Clock Actions (Alarms / Timers)
     final clockAction = _parseLocalClockAction(txt);
     if (clockAction != null) {
       if (clockAction.isTimer) {
@@ -385,6 +427,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
         );
         if (!mounted) return;
         setState(() {
+          _lastLaunchAction = null;
           _activeTimer = clockAction;
           _timerRemainingSeconds = clockAction.totalSeconds;
           _statusText = res.success ? clockAction.summaryText : res.message;
@@ -400,6 +443,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
         );
         if (!mounted) return;
         setState(() {
+          _lastLaunchAction = null;
           _activeAlarm = clockAction;
           _alarmEnabled = true;
           _statusText = res.success ? clockAction.summaryText : res.message;
@@ -409,20 +453,131 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       }
     }
 
+    // 2) Device controls (Scroll, Notifications, Volume, Back, Home)
+    final devAction = LiveCommandParser.parseDeviceControlAction(txt);
+    if (devAction != null) {
+      final cmd = devAction.command ?? devAction.target;
+      final res = await widget.live.executeDeviceControl(cmd);
+      if (!mounted) return;
+      setState(() {
+        _lastLaunchAction = null;
+        _statusText = res.message;
+      });
+      unawaited(widget.onSpeakText(res.message));
+      return;
+    }
+
+    // 3) WhatsApp Contact Messaging ("أرسل رسالة إلى حسن في الواتساب") & App Launching ("افتح الواتساب")
+    final launchAction = LiveCommandParser.parseWhatsAppChatAction(txt) ??
+        LiveCommandParser.parseOpenAppAction(txt);
+    if (launchAction != null) {
+      if (!mounted) return;
+      setState(() {
+        _lastLaunchAction = launchAction;
+        _statusText = launchAction.id == 'whatsapp_chat'
+            ? 'جاري فتح محادثة «${launchAction.contactName ?? launchAction.target}» في واتساب...'
+            : 'جاري فتح ${launchAction.label} الآن...';
+      });
+      final outcome = await widget.appLauncher.launch(launchAction);
+      if (!mounted) return;
+      setState(() => _statusText = outcome.message);
+      unawaited(widget.onSpeakText(outcome.message));
+      return;
+    }
+
+    // 4) General conversation -> send to Tobi Chat AI
+    if (!mounted) return;
     Navigator.of(context).pop();
     await widget.onExecuteChatCommand(txt);
   }
 
+  Future<void> _pollLiveMicSnapshot(int sessionId) async {
+    if (!mounted ||
+        !_listeningVoiceCmd ||
+        sessionId != _micSessionId ||
+        _liveChunkInFlight) {
+      return;
+    }
+    final rec = widget.micRecorder;
+    if (rec is! SnapshotMicRecorder) return;
+    if (!_heardSpeechSinceSnapshot && _lastSnapshotBytes > 0) return;
+
+    final snap = await rec.snapshotAudio();
+    if (!mounted ||
+        !_listeningVoiceCmd ||
+        sessionId != _micSessionId ||
+        snap == null ||
+        snap.bytes.length < 1800) {
+      return;
+    }
+    if (snap.bytes.length <= _lastSnapshotBytes + 1200) return;
+
+    _liveChunkInFlight = true;
+    _heardSpeechSinceSnapshot = false;
+    _lastSnapshotBytes = snap.bytes.length;
+    try {
+      final text = await _transcribeAudio(
+        snap.bytes,
+        snap.filename,
+        mode: 'live',
+      );
+      if (!mounted || !_listeningVoiceCmd || sessionId != _micSessionId) return;
+      final clean = text.trim();
+      if (clean.isNotEmpty) {
+        _applyLivePartial(clean);
+      }
+    } catch (_) {
+      // Keep live mic active cleanly on transient chunk errors.
+    } finally {
+      _liveChunkInFlight = false;
+    }
+  }
+
   Future<void> _toggleVoiceCommandMic() async {
-    if (_transcribingVoiceCmd) return;
+    if (_transcribingVoiceCmd || _stoppingVoiceCmd) return;
     if (!_listeningVoiceCmd) {
+      _micSessionId += 1;
+      final sessionId = _micSessionId;
+      _liveChunkInFlight = false;
+      _heardSpeechSinceSnapshot = false;
+      _heardAnySpeechInTurn = false;
+      _lastSnapshotBytes = 0;
+      _liveCaption = '';
+      _micStartedAt = DateTime.now();
+      _lastSpeechAt = _micStartedAt;
       try {
-        await widget.micRecorder.startRecording(languageHint: 'ar');
+        await widget.micRecorder.startRecording(languageHint: _liveLangMode);
         if (!mounted) return;
+        _liveChunkTimer?.cancel();
+        _vadCheckTimer?.cancel();
         setState(() {
           _listeningVoiceCmd = true;
-          _statusText =
-              'أستمع لأمرك الصوتي الآن... قل مثلاً: "اضبط منبه الفجر الساعة 5:18 صباحاً" أو "عد تنازلي 10 دقائق".';
+          _lastLaunchAction = null;
+          _statusText = null;
+        });
+        _liveChunkTimer = Timer.periodic(
+          const Duration(milliseconds: 1350),
+          (_) => unawaited(_pollLiveMicSnapshot(sessionId)),
+        );
+        // Auto-stop shortly after user finishes speaking (VAD) so live commands
+        // execute hands-free like Gemini Live!
+        _vadCheckTimer = Timer.periodic(const Duration(milliseconds: 350), (t) {
+          if (!mounted || !_listeningVoiceCmd || sessionId != _micSessionId) {
+            t.cancel();
+            return;
+          }
+          final now = DateTime.now();
+          if (_heardAnySpeechInTurn &&
+              now.difference(_lastSpeechAt) >=
+                  const Duration(milliseconds: 1750)) {
+            t.cancel();
+            unawaited(_stopAndExecuteVoiceCommandMic());
+            return;
+          }
+          if (now.difference(_micStartedAt) >= const Duration(seconds: 15)) {
+            t.cancel();
+            unawaited(_stopAndExecuteVoiceCommandMic());
+          }
         });
       } catch (e) {
         if (mounted) {
@@ -432,34 +587,58 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       return;
     }
 
+    await _stopAndExecuteVoiceCommandMic();
+  }
+
+  Future<void> _stopAndExecuteVoiceCommandMic() async {
+    if (!_listeningVoiceCmd || _stoppingVoiceCmd) return;
+    _stoppingVoiceCmd = true;
+    _micSessionId += 1;
+    _liveChunkTimer?.cancel();
+    _vadCheckTimer?.cancel();
+    final fallbackCaption = _liveCaption.trim();
+
     setState(() {
       _listeningVoiceCmd = false;
       _transcribingVoiceCmd = true;
+      _liveMicLevel = 0.0;
     });
     try {
       final recorded = await widget.micRecorder.stopRecording();
-      if (recorded == null || recorded.bytes.isEmpty) {
-        if (mounted) {
-          setState(() => _statusText = 'لم يُسجل صوت واضح، حاول مرة أخرى.');
+      var transcript = '';
+      if (recorded != null && recorded.bytes.isNotEmpty) {
+        try {
+          transcript = await _transcribeAudio(
+            recorded.bytes,
+            recorded.filename,
+            mode: 'accurate',
+          );
+        } catch (_) {
+          transcript = (recorded.directTranscript ?? '').trim();
         }
-        return;
       }
-      final transcript = widget.onTranscribeAudio != null
-          ? await widget.onTranscribeAudio!(recorded.bytes, recorded.filename)
-          : '';
+      if (transcript.trim().isEmpty && recorded != null) {
+        transcript = (recorded.directTranscript ?? '').trim();
+      }
+      if (transcript.trim().isEmpty) {
+        transcript = fallbackCaption;
+      }
       if (!mounted) return;
       final clean = transcript.trim();
       if (clean.isEmpty) {
-        setState(() => _statusText = 'لم يتم التعرف على نص؛ اكتب أمرك أو أعد التسجيل.');
+        setState(() =>
+            _statusText = 'لم يُسمع أمر واضح — اضغط على الصقر وجرّب التحدث قرب المايك.');
         return;
       }
-      _questionController.text = clean;
+      _applyLivePartial(clean);
+      setState(() => _transcribingVoiceCmd = false);
       await _executeCommandInLive(clean);
     } catch (e) {
       if (mounted) {
         setState(() => _statusText = 'تعذر معالجة الأمر الصوتي: $e');
       }
     } finally {
+      _stoppingVoiceCmd = false;
       if (mounted) setState(() => _transcribingVoiceCmd = false);
     }
   }
@@ -488,9 +667,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
       await widget.micRecorder.startRecording(languageHint: 'ar');
       await Future<void>.delayed(const Duration(milliseconds: 900));
       await widget.micRecorder.stopRecording();
-    } catch (_) {
-      // Allow enrollment confirmation smoothly even if mic unavailable in web preview.
-    }
+    } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_voiceMatchEnrolledKey, true);
@@ -577,7 +754,7 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     if (_busySong) return;
     if (!_recordingSong) {
       try {
-        await widget.micRecorder.startRecording(languageHint: 'ar');
+        await widget.micRecorder.startRecording(languageHint: _liveLangMode);
         if (!mounted) return;
         setState(() {
           _recordingSong = true;
@@ -629,630 +806,812 @@ class _LiveAssistantDialogState extends State<LiveAssistantDialog> {
     }
   }
 
+  SudanLiveOrbState get _orbState {
+    if (_listeningVoiceCmd || _recordingSong) return SudanLiveOrbState.listening;
+    if (_transcribingVoiceCmd || _busyVision || _busySong) {
+      return SudanLiveOrbState.thinking;
+    }
+    if (widget.live.isScreenSharing || _wakeEnabled) {
+      return SudanLiveOrbState.speaking;
+    }
+    return SudanLiveOrbState.idle;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sharing = widget.live.isScreenSharing;
     final hasGlow = _wakeEnabled || _listeningVoiceCmd || sharing;
     final prefs = AppPreferencesController.instance;
     final en = prefs.isEnglish;
-    final palette = TobiSurfaceColors.of(prefs.isLightMode);
-    final cyan = palette.resolveAccent(const Color(0xFF00C6FF));
+    const bgDark = Color(0xFF0A0F1A);
+    const cardDark = Color(0xFF131C2E);
+    const borderDark = Color(0xFF23324D);
+    const cyan = Color(0xFF38BDF8);
+
+    Widget buildLangChip(String mode, String label) {
+      final selected = _liveLangMode == mode;
+      return ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 11, height: 1.2)),
+        selected: selected,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 3),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        selectedColor: const Color(0xFF007A33).withValues(alpha: 0.38),
+        backgroundColor: cardDark,
+        side: BorderSide(
+          color: selected ? const Color(0xFF34D399) : borderDark,
+        ),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : const Color(0xFF94A3B8),
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+        onSelected: (_) => setState(() => _liveLangMode = mode),
+      );
+    }
+
     return Directionality(
       textDirection: en ? TextDirection.ltr : TextDirection.rtl,
       child: DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.84,
-        maxChildSize: 0.95,
-        builder: (context, scroll) => AnimatedContainer(
-          duration: const Duration(milliseconds: 280),
+        initialChildSize: 0.88,
+        maxChildSize: 0.96,
+        builder: (context, scroll) => Container(
           decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+            gradient: const RadialGradient(
+              center: Alignment(0, -0.32),
+              radius: 1.15,
+              colors: [
+                Color(0xFF102033),
+                bgDark,
+                Color(0xFF060911),
+              ],
+            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             border: Border(
               top: BorderSide(
-                color: hasGlow ? cyan : palette.hairline,
-                width: hasGlow ? 2.4 : 1.0,
+                color: hasGlow ? const Color(0xFF34D399) : borderDark,
+                width: hasGlow ? 2.2 : 1.0,
               ),
             ),
-            boxShadow: hasGlow
-                ? [
-                    BoxShadow(
-                      color: cyan.withValues(alpha: 0.28),
-                      blurRadius: 28,
-                      offset: const Offset(0, -6),
-                    ),
-                  ]
-                : const [],
           ),
           child: SingleChildScrollView(
             controller: scroll,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 26),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4.5,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: palette.textMuted.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(999),
+                // Handle pill
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  gradient: LinearGradient(
-                    colors: [
-                      cyan.withValues(alpha: palette.isLight ? 0.12 : 0.18),
-                      palette.surfaceHigh,
-                    ],
-                  ),
-                  border: Border.all(color: palette.hairline),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [cyan, const Color(0xFF6366F1)],
-                        ),
-                      ),
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/branding/tobi_orb.png',
-                          width: 42,
-                          height: 42,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const CircleAvatar(
-                              child: Icon(Icons.auto_awesome)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                              en
-                                  ? 'Tobi Live (Live & Vision)'
-                                  : 'توبي لايف (Live & Vision)',
-                              style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800)),
-                          Text(
-                              en
-                                  ? 'Hands-free voice • Screen vision • Direct control • Song recognition'
-                                  : 'أوامر صوتية بدون لمس • رؤية الشاشة • تحكم مباشر • التعرف على الأغاني',
-                              style: TextStyle(
-                                  color: palette.textMuted, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
 
-              // Hands-Free Voice & Voice Match Card (from Gemini Live Video)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _wakeEnabled
-                      ? const Color(0xFF0B253A)
-                      : const Color(0xFF282A2C),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: _wakeEnabled
-                        ? const Color(0xFF00C6FF).withValues(alpha: 0.7)
-                        : const Color(0xFF3C4043),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                // Minimal Gemini Live Header
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.record_voice_over_rounded,
-                          color: _wakeEnabled
-                              ? const Color(0xFF38BDF8)
-                              : const Color(0xFFA8C7FA),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                en
-                                    ? 'Hands-free voice control'
-                                    : 'التحدث إلى توبي بدون لمس الجهاز',
-                                style: const TextStyle(
-                                  color: Color(0xFFE3E3E3),
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                _voiceMatchEnrolled
-                                    ? (en
-                                        ? 'Voice Match enabled • Say "Hey Tobi"'
-                                        : 'Voice Match مفعّل • قل "يا توبي" أو "Hey Tobi"')
-                                    : (en
-                                        ? 'Enable "Hey Tobi" for alarms, timers & screen actions'
-                                        : 'فعّل نداء "يا توبي / Hey Tobi" لأوامر المنبه والمؤقت والشاشة'),
-                                style: const TextStyle(
-                                  color: Color(0xFF9AA0A6),
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch(
-                          value: _wakeEnabled,
-                          onChanged: _toggleWakeWord,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionChip(
-                          avatar: Icon(
-                            _voiceMatchEnrolled
-                                ? Icons.verified_user_rounded
-                                : Icons.graphic_eq_rounded,
-                            size: 16,
-                            color: _voiceMatchEnrolled
-                                ? const Color(0xFF81C995)
-                                : const Color(0xFF38BDF8),
-                          ),
-                          label: Text(
-                            _voiceMatchEnrolled
-                                ? (en
-                                    ? 'Retrain Voice Match'
-                                    : 'إعادة تدريب Voice Match')
-                                : (en
-                                    ? 'Set up Voice Match'
-                                    : 'إعداد التعرّف على الصوت (Voice Match)'),
-                            style: const TextStyle(
-                                fontSize: 11.5, color: Color(0xFFE3E3E3)),
-                          ),
-                          backgroundColor: const Color(0xFF1E1F20),
-                          side: const BorderSide(color: Color(0xFF3C4043)),
-                          onPressed: () => setState(() =>
-                              _showVoiceMatchSetup = !_showVoiceMatchSetup),
-                        ),
-                      ],
-                    ),
-                    if (_showVoiceMatchSetup) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.all(12),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.28),
-                          borderRadius: BorderRadius.circular(14),
+                          color: const Color(0xFF007A33).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: const Color(0xFF38BDF8)
+                            color: (_listeningVoiceCmd
+                                    ? const Color(0xFF34D399)
+                                    : cyan)
                                 .withValues(alpha: 0.45),
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              en
-                                  ? 'Say: "Hey Tobi, set an alarm for 5:18 AM" to enroll your voice for hands-free control.'
-                                  : 'قل بصوتك: «يا توبي، اضبط منبه الساعة 5:18 صباحاً» ليتم التعرف على صوتك وتنفيذ الأوامر بدون لمس الشاشة.',
-                              style: const TextStyle(
-                                color: Color(0xFFE2E8F0),
-                                fontSize: 12,
-                                height: 1.45,
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _listeningVoiceCmd
+                                    ? const Color(0xFF34D399)
+                                    : cyan,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            FilledButton.tonalIcon(
-                              onPressed: _trainingVoiceMatch
-                                  ? null
-                                  : _runVoiceMatchTraining,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF004A77),
-                                foregroundColor: const Color(0xFFC2E7FF),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                en
+                                    ? 'Tobi Live (Live & Vision)'
+                                    : 'توبي لايف (Live & Vision)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFF8FAFC),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                              icon: _trainingVoiceMatch
-                                  ? const SizedBox.square(
-                                      dimension: 15,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : const Icon(Icons.mic_rounded, size: 17),
-                              label: Text(_trainingVoiceMatch
-                                  ? (en
-                                      ? 'Recording voice print...'
-                                      : 'جارٍ تسجيل بصمة الصوت...')
-                                  : (en
-                                      ? 'Start Voice Match now'
-                                      : 'بدء التعرّف على الصوت الآن')),
                             ),
                           ],
                         ),
                       ),
-                    ],
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: en ? 'More options' : 'خيارات إضافية',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                      padding: EdgeInsets.zero,
+                      onPressed: () => setState(
+                          () => _showControlsDrawer = !_showControlsDrawer),
+                      icon: Icon(
+                        _showControlsDrawer
+                            ? Icons.tune_rounded
+                            : Icons.tune_outlined,
+                        color: _showControlsDrawer ? cyan : Colors.white70,
+                        size: 20,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: en ? 'Close' : 'إغلاق',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                      padding: EdgeInsets.zero,
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                        size: 21,
+                      ),
+                    ),
                   ],
                 ),
-              ),
 
-              if (_activeAlarm != null) ...[
-                const SizedBox(height: 12),
-                _LiveServiceClockCard(
-                  serviceSubtitle: en ? 'Clock • Alarm' : 'الساعة • المنبه',
-                  summaryText: _activeAlarm!.summaryText,
-                  primaryValue: _formatTime12h(
-                    _activeAlarm!.hour,
-                    _activeAlarm!.minute,
+                // Compact Hands-free Wake Bar (always neat single row)
+                Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _wakeEnabled
+                        ? const Color(0xFF0A2A22)
+                        : cardDark.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _wakeEnabled
+                          ? const Color(0xFF34D399).withValues(alpha: 0.6)
+                          : borderDark,
+                    ),
                   ),
-                  secondaryLabel: _activeAlarm!.label,
-                  icon: Icons.alarm_on_rounded,
-                  trailing: Switch(
-                    value: _alarmEnabled,
-                    onChanged: (v) => setState(() => _alarmEnabled = v),
-                  ),
-                ),
-              ],
-
-              if (_activeTimer != null) ...[
-                const SizedBox(height: 12),
-                _LiveServiceClockCard(
-                  serviceSubtitle: en ? 'Clock • Timer' : 'الساعة • المؤقت',
-                  summaryText: _activeTimer!.summaryText,
-                  primaryValue: _formatCountdown(_timerRemainingSeconds),
-                  secondaryLabel: _activeTimer!.label,
-                  icon: Icons.timer_rounded,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Row(
                     children: [
-                      IconButton.filledTonal(
-                        tooltip: _timerRunning
-                            ? (en ? 'Pause' : 'إيقاف مؤقت')
-                            : (en ? 'Resume' : 'استئناف'),
-                        onPressed: () {
-                          if (_timerRunning) {
-                            _countdownTicker?.cancel();
-                            setState(() => _timerRunning = false);
-                          } else if (_timerRemainingSeconds > 0) {
-                            _startTimerTicking();
-                          }
-                        },
-                        icon: Icon(
-                          _timerRunning
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
+                      Icon(
+                        Icons.record_voice_over_rounded,
+                        size: 18,
+                        color: _wakeEnabled ? const Color(0xFF34D399) : cyan,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          en
+                              ? 'Hands-free voice control'
+                              : 'التحدث إلى توبي بدون لمس الجهاز',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFE2E8F0),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      IconButton.outlined(
-                        tooltip: en ? 'Reset timer' : 'إعادة ضبط المؤقت',
-                        onPressed: () {
-                          _countdownTicker?.cancel();
-                          setState(() {
-                            _timerRemainingSeconds = _activeTimer!.totalSeconds;
-                            _timerRunning = false;
-                          });
-                        },
-                        icon: const Icon(Icons.replay_rounded),
+                      TextButton(
+                        onPressed: () => setState(() =>
+                            _showVoiceMatchSetup = !_showVoiceMatchSetup),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: Text(
+                          _voiceMatchEnrolled ? 'Voice ✓' : 'Voice Match',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _voiceMatchEnrolled
+                                ? const Color(0xFF34D399)
+                                : cyan,
+                          ),
+                        ),
+                      ),
+                      Transform.scale(
+                        scale: 0.85,
+                        child: Switch(
+                          value: _wakeEnabled,
+                          onChanged: _toggleWakeWord,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ],
 
-              if (_statusText != null) ...[
-                const SizedBox(height: 12),
+                if (_showVoiceMatchSetup) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cardDark,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: cyan.withValues(alpha: 0.45)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          en
+                              ? 'Say: "Hey Tobi" to enroll your voice.'
+                              : 'قل بصوتك: «يا توبي، افتح الواتساب» لتدريب Voice Match وتشغيل الأوامر بدون لمس.',
+                          style: const TextStyle(
+                              color: Color(0xFFE2E8F0), fontSize: 12),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: _trainingVoiceMatch
+                              ? null
+                              : _runVoiceMatchTraining,
+                          icon: _trainingVoiceMatch
+                              ? const SizedBox.square(
+                                  dimension: 15,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.mic_rounded, size: 17),
+                          label: Text(_trainingVoiceMatch
+                              ? (en
+                                  ? 'Recording voice print...'
+                                  : 'جارٍ تسجيل بصمة الصوت...')
+                              : (en
+                                  ? 'Start Voice Match now'
+                                  : 'بدء التعرّف على الصوت الآن')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                // HERO: Animated Sudan Flag + Falcon Gemini-Live Orb
+                const SizedBox(height: 14),
+                Center(
+                  child: SudanFalconLiveOrb(
+                    size: 186,
+                    state: _orbState,
+                    micLevel: _liveMicLevel,
+                    onTap: _transcribingVoiceCmd
+                        ? null
+                        : _toggleVoiceCommandMic,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    _listeningVoiceCmd
+                        ? (en
+                            ? 'Listening live... speak naturally'
+                            : 'أستمع إليك الآن... تحدّث مباشرة')
+                        : _transcribingVoiceCmd
+                            ? (en
+                                ? 'Understanding & executing...'
+                                : 'جارٍ فهم وتنفيذ أمرك...')
+                            : (en
+                                ? 'Tap the Falcon or mic to talk'
+                                : 'اضغط على الصقر أو المايك وتحدّث — مثلاً: افتح الواتساب أو أرسل رسالة إلى حسن'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _listeningVoiceCmd
+                          ? const Color(0xFF6EE7B7)
+                          : const Color(0xFFCBD5E1),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+
+                if (_liveCaption.isNotEmpty && _listeningVoiceCmd) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A2A22).withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFF34D399).withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Text(
+                      _liveCaption,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+
+                // Active Alarm / Timer / Launch / Status / Frame cards
+                if (_activeAlarm != null) ...[
+                  const SizedBox(height: 12),
+                  _LiveServiceClockCard(
+                    serviceSubtitle: en ? 'Clock • Alarm' : 'الساعة • المنبه',
+                    summaryText: _activeAlarm!.summaryText,
+                    primaryValue: _formatTime12h(
+                      _activeAlarm!.hour,
+                      _activeAlarm!.minute,
+                    ),
+                    secondaryLabel: _activeAlarm!.label,
+                    icon: Icons.alarm_on_rounded,
+                    trailing: Switch(
+                      value: _alarmEnabled,
+                      onChanged: (v) => setState(() => _alarmEnabled = v),
+                    ),
+                  ),
+                ],
+
+                if (_activeTimer != null) ...[
+                  const SizedBox(height: 12),
+                  _LiveServiceClockCard(
+                    serviceSubtitle: en ? 'Clock • Timer' : 'الساعة • المؤقت',
+                    summaryText: _activeTimer!.summaryText,
+                    primaryValue: _formatCountdown(_timerRemainingSeconds),
+                    secondaryLabel: _activeTimer!.label,
+                    icon: Icons.timer_rounded,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: _timerRunning
+                              ? (en ? 'Pause' : 'إيقاف مؤقت')
+                              : (en ? 'Resume' : 'استئناف'),
+                          onPressed: () {
+                            if (_timerRunning) {
+                              _countdownTicker?.cancel();
+                              setState(() => _timerRunning = false);
+                            } else if (_timerRemainingSeconds > 0) {
+                              _startTimerTicking();
+                            }
+                          },
+                          icon: Icon(
+                            _timerRunning
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton.outlined(
+                          tooltip: en ? 'Reset timer' : 'إعادة ضبط المؤقت',
+                          onPressed: () {
+                            _countdownTicker?.cancel();
+                            setState(() {
+                              _timerRemainingSeconds =
+                                  _activeTimer!.totalSeconds;
+                              _timerRunning = false;
+                            });
+                          },
+                          icon: const Icon(Icons.replay_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (_statusText != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cardDark,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderDark),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SelectableText(
+                          _statusText!,
+                          style: const TextStyle(
+                            color: Color(0xFFF1F5F9),
+                            fontWeight: FontWeight.w500,
+                            height: 1.45,
+                          ),
+                        ),
+                        if (_lastLaunchAction != null) ...[
+                          const SizedBox(height: 10),
+                          FilledButton.tonalIcon(
+                            onPressed: () =>
+                                widget.appLauncher.launch(_lastLaunchAction!),
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  const Color(0xFF007A33).withValues(alpha: 0.25),
+                              foregroundColor: const Color(0xFF6EE7B7),
+                            ),
+                            icon: const Icon(Icons.open_in_new_rounded,
+                                size: 18),
+                            label: Text(
+                              en
+                                  ? 'Open ${_lastLaunchAction!.label} now'
+                                  : 'فتح ${_lastLaunchAction!.label} الآن',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (_lastFrameBytes != null) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 140),
+                      child: Image.memory(_lastFrameBytes!, fit: BoxFit.contain),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+
+                // Simplified Gemini Live Dock: Command Input + Big Mic + Language Modes
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF282A2C),
-                    borderRadius: BorderRadius.circular(16),
+                    color: cardDark,
+                    borderRadius: BorderRadius.circular(24),
                     border: Border.all(
-                      color: const Color(0xFF3C4043),
+                      color: _listeningVoiceCmd
+                          ? const Color(0xFF34D399)
+                          : borderDark,
                     ),
                   ),
-                  child: SelectableText(
-                    _statusText!,
-                    style: const TextStyle(
-                      color: Color(0xFFE3E3E3),
-                      fontWeight: FontWeight.w500,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              if (_lastFrameBytes != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 160),
-                    child: Image.memory(_lastFrameBytes!, fit: BoxFit.contain),
-                  ),
-                ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _toggleScreenShare,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: sharing
-                          ? const Color(0xFFF28B82)
-                          : const Color(0xFFA8C7FA),
-                      foregroundColor: const Color(0xFF062E6F),
-                    ),
-                    icon: Icon(sharing
-                        ? Icons.stop_screen_share_rounded
-                        : Icons.screen_share_rounded),
-                    label: Text(sharing
-                        ? (en ? 'Stop screen vision' : 'إيقاف رؤية الشاشة')
-                        : (en ? 'Share your screen with Tobi' : 'شارك شاشتك مع توبي')),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed:
-                        _busyVision ? null : () => _analyzeCurrentScreen(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF282A2C),
-                      foregroundColor: const Color(0xFFE3E3E3),
-                    ),
-                    icon: _busyVision
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.visibility_rounded),
-                    label: Text(en
-                        ? 'Analyze screen & guide me'
-                        : 'افحص الشاشة وأرشدني الآن'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _busySong ? null : _identifySong,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _recordingSong
-                          ? const Color(0xFF532325)
-                          : const Color(0xFF004A77),
-                      foregroundColor: _recordingSong
-                          ? const Color(0xFFF28B82)
-                          : const Color(0xFFC2E7FF),
-                    ),
-                    icon: _busySong
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(_recordingSong
-                            ? Icons.stop_circle_rounded
-                            : Icons.music_note_rounded),
-                    label: Text(_recordingSong
-                        ? (en ? 'Stop & identify song' : 'أوقف وتعرّف على الأغنية')
-                        : (en
-                            ? 'Identify playing song'
-                            : 'تعرّف على الأغنية المشغّلة')),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _questionController,
-                      style: const TextStyle(color: Color(0xFFE3E3E3)),
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (txt) => _executeCommandInLive(txt),
-                      decoration: InputDecoration(
-                        labelText: en
-                            ? 'Ask about the screen or enter a live command (e.g. set alarm for 7 AM)'
-                            : 'اسأل توبي عن الشاشة أو اكتب أمراً حياً (مثلاً: اضبط منبهاً الساعة 7 صباحاً)',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _questionController,
+                              style: const TextStyle(
+                                color: Color(0xFFF8FAFC),
+                                fontSize: 13.5,
+                              ),
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (txt) => _executeCommandInLive(txt),
+                              decoration: InputDecoration(
+                                hintText: en
+                                    ? 'Say or type: Open WhatsApp, Message Hassan...'
+                                    : 'قل أو اكتب: افتح الواتساب، أرسل رسالة إلى حسن...',
+                                hintStyle: const TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 12.5,
+                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 8),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: en ? 'Run command' : 'تنفيذ الأمر',
+                            onPressed: () =>
+                                _executeCommandInLive(_questionController.text),
+                            icon: Icon(Icons.arrow_upward_rounded,
+                                color: cyan, size: 21),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton.filled(
+                            tooltip: _listeningVoiceCmd
+                                ? (en
+                                    ? 'Stop & execute voice command'
+                                    : 'إيقاف وتنفيذ الأمر الصوتي')
+                                : (en
+                                    ? 'Voice command with mic'
+                                    : 'أمر صوتي بالمايك بدون كتابة'),
+                            style: IconButton.styleFrom(
+                              backgroundColor: _listeningVoiceCmd
+                                  ? const Color(0xFFF43F5E)
+                                  : const Color(0xFF007A33),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(44, 44),
+                            ),
+                            onPressed: _transcribingVoiceCmd
+                                ? null
+                                : _toggleVoiceCommandMic,
+                            icon: _transcribingVoiceCmd
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(_listeningVoiceCmd
+                                    ? Icons.stop_rounded
+                                    : Icons.mic_rounded),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          buildLangChip('ar', en ? 'All Arabic' : 'كل اللهجات'),
+                          buildLangChip('auto', en ? 'Auto' : 'تلقائي'),
+                          buildLangChip('en', 'EN'),
+                        ],
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: _listeningVoiceCmd
-                        ? (en
-                            ? 'Stop & execute voice command'
-                            : 'إيقاف وتنفيذ الأمر الصوتي')
-                        : (en
-                            ? 'Voice command with mic'
-                            : 'أمر صوتي بالمايك بدون كتابة'),
-                    style: IconButton.styleFrom(
-                      backgroundColor: _listeningVoiceCmd
-                          ? const Color(0xFFF28B82)
-                          : const Color(0xFF00B4EE),
-                      foregroundColor: const Color(0xFF042B3E),
-                    ),
-                    onPressed:
-                        _transcribingVoiceCmd ? null : _toggleVoiceCommandMic,
-                    icon: _transcribingVoiceCmd
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(_listeningVoiceCmd
-                            ? Icons.stop_circle_rounded
-                            : Icons.mic_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.alarm_add_rounded,
-                        size: 16, color: Color(0xFF38BDF8)),
-                    label: Text(
-                        en ? 'Fajr Alarm (5:18 AM)' : 'منبه صلاة الفجر (5:18 ص)',
-                        style:
-                            const TextStyle(fontSize: 12, color: Color(0xFFE3E3E3))),
-                    backgroundColor: const Color(0xFF1A293A),
-                    side: const BorderSide(color: Color(0xFF38BDF8)),
-                    onPressed: () => _executeCommandInLive(
-                        'اضبط منبه صلاة الفجر الساعة 5:18 صباحاً'),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.timer_outlined,
-                        size: 16, color: Color(0xFF81C995)),
-                    label: Text(
-                        en ? '10-min Countdown' : 'عد تنازلي 10 دقائق',
-                        style:
-                            const TextStyle(fontSize: 12, color: Color(0xFFE3E3E3))),
-                    backgroundColor: const Color(0xFF193026),
-                    side: const BorderSide(color: Color(0xFF81C995)),
-                    onPressed: () =>
-                        _executeCommandInLive('اضبط عد تنازلي لمدة 10 دقائق'),
-                  ),
-                  for (final act in en
-                      ? const [
-                          ('scroll_down', 'Scroll Down', Icons.arrow_downward_rounded),
-                          ('scroll_up', 'Scroll Up', Icons.arrow_upward_rounded),
-                          (
-                            'open_notifications',
-                            'Notifications',
-                            Icons.notifications_rounded
-                          ),
-                          ('back', 'Back', Icons.arrow_back_rounded),
-                          ('home', 'Home', Icons.home_rounded),
-                        ]
-                      : const [
-                          ('scroll_down', 'التمرير للأسفل', Icons.arrow_downward_rounded),
-                          ('scroll_up', 'التمرير للأعلى', Icons.arrow_upward_rounded),
-                          (
-                            'open_notifications',
-                            'شريط الإشعارات',
-                            Icons.notifications_rounded
-                          ),
-                          ('back', 'رجوع', Icons.arrow_back_rounded),
-                          ('home', 'الرئيسية', Icons.home_rounded),
-                        ])
-                    ActionChip(
-                      avatar: Icon(act.$3,
-                          size: 16, color: const Color(0xFFA8C7FA)),
-                      label: Text(act.$2,
-                          style: const TextStyle(
-                              fontSize: 12, color: Color(0xFFE3E3E3))),
-                      backgroundColor: const Color(0xFF282A2C),
-                      side: const BorderSide(color: Color(0xFF3C4043)),
-                      onPressed: () async {
-                        final res =
-                            await widget.live.executeDeviceControl(act.$1);
-                        if (mounted) setState(() => _statusText = res.message);
-                      },
-                    ),
-                  ActionChip(
-                    avatar: const Icon(Icons.send_rounded,
-                        size: 16, color: Color(0xFFA8C7FA)),
-                    label: Text(en ? 'Run text command' : 'نفّذ الأمر النصي',
-                        style:
-                            TextStyle(fontSize: 12, color: Color(0xFFE3E3E3))),
-                    backgroundColor: const Color(0xFF282A2C),
-                    side: const BorderSide(color: Color(0xFF3C4043)),
-                    onPressed: () =>
-                        _executeCommandInLive(_questionController.text),
-                  ),
-                ],
-              ),
-              if (_isAndroid) ...[
+                ),
+
                 const SizedBox(height: 12),
+
+                // 3 Core Gemini Live Action Pills cleanly arranged
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
+                  alignment: WrapAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          widget.live.openOverlayPermissionsIfNeeded(),
-                      icon: const Icon(Icons.bubble_chart_rounded, size: 16),
-                      label: Text(en
-                          ? 'Show Tobi orb over apps'
-                          : 'إظهار دائرة توبي فوق التطبيقات'),
+                    FilledButton.icon(
+                      onPressed: _toggleScreenShare,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: sharing
+                            ? const Color(0xFFF43F5E)
+                            : const Color(0xFF1E3A5F),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: Icon(
+                        sharing
+                            ? Icons.stop_screen_share_rounded
+                            : Icons.screen_share_rounded,
+                        size: 18,
+                      ),
+                      label: Text(sharing
+                          ? (en ? 'Stop screen vision' : 'إيقاف رؤية الشاشة')
+                          : (en
+                              ? 'Share your screen with Tobi'
+                              : 'شارك شاشتك مع توبي')),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => widget.live.openAccessibilitySettings(),
-                      icon: const Icon(Icons.accessibility_new_rounded,
-                          size: 16),
+                    FilledButton.tonalIcon(
+                      onPressed:
+                          _busyVision ? null : () => _analyzeCurrentScreen(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cardDark,
+                        foregroundColor: const Color(0xFFE2E8F0),
+                      ),
+                      icon: _busyVision
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.visibility_rounded, size: 18),
                       label: Text(en
-                          ? 'Enable full screen control'
-                          : 'تفعيل التحكم الكامل في الشاشة'),
+                          ? 'Analyze screen & guide me'
+                          : 'افحص الشاشة وأرشدني الآن'),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _busySong ? null : _identifySong,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _recordingSong
+                            ? const Color(0xFF532325)
+                            : const Color(0xFF004A77),
+                        foregroundColor: _recordingSong
+                            ? const Color(0xFFF28B82)
+                            : const Color(0xFFC2E7FF),
+                      ),
+                      icon: _busySong
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(
+                              _recordingSong
+                                  ? Icons.stop_circle_rounded
+                                  : Icons.music_note_rounded,
+                              size: 18),
+                      label: Text(_recordingSong
+                          ? (en
+                              ? 'Stop & identify song'
+                              : 'أوقف وتعرّف على الأغنية')
+                          : (en
+                              ? 'Identify playing song'
+                              : 'تعرّف على الأغنية المشغّلة')),
                     ),
                   ],
                 ),
-              ],
-              if (_songResult != null) ...[
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF282A2C),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFF3C4043)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+
+                const SizedBox(height: 10),
+
+                // Single slim horizontal strip (zero multi-row clutter!)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                     children: [
-                      Text(
-                        en
-                            ? 'Song: ${_songResult!['song_title'] ?? 'Unknown'}'
-                            : 'الأغنية: ${_songResult!['song_title'] ?? 'غير محددة'}',
-                        style: const TextStyle(
-                            color: Color(0xFFA8C7FA),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16),
-                      ),
-                      if ('${_songResult!['artist'] ?? ''}'.isNotEmpty)
-                        Text(
-                            en
-                                ? 'Artist: ${_songResult!['artist']}'
-                                : 'الفنان: ${_songResult!['artist']}',
-                            style: const TextStyle(color: Color(0xFFE3E3E3))),
-                      if ('${_songResult!['lyrics_snippet'] ?? ''}'.isNotEmpty)
-                        Text(
-                            en
-                                ? 'Lyrics heard: "${_songResult!['lyrics_snippet']}"'
-                                : 'كلمات مسموعة: "${_songResult!['lyrics_snippet']}"',
+                      ActionChip(
+                        avatar: const Icon(Icons.chat_rounded,
+                            size: 16, color: Color(0xFF25D366)),
+                        label: Text(
+                            en ? 'Open WhatsApp' : 'افتح الواتساب',
                             style: const TextStyle(
-                                color: Color(0xFF9AA0A6), fontSize: 12)),
-                      if ('${_songResult!['youtube_query'] ?? ''}'.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: () => widget.appLauncher.launch(
-                            ChatLaunchAction(
-                              type: 'open_app',
-                              id: 'youtube',
-                              label: en ? 'YouTube' : 'يوتيوب',
-                              target: '${_songResult!['youtube_query']}',
-                              url:
-                                  'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${_songResult!['youtube_query']}')}',
-                            ),
-                          ),
-                          icon: const Icon(Icons.play_circle_fill_rounded),
-                          label: Text(en ? 'Play on YouTube' : 'تشغيل على يوتيوب'),
+                                fontSize: 12, color: Color(0xFFE3E3E3))),
+                        backgroundColor: const Color(0xFF0E2B1E),
+                        side: const BorderSide(color: Color(0xFF25D366)),
+                        onPressed: () =>
+                            _executeCommandInLive('افتح الواتساب'),
+                      ),
+                      const SizedBox(width: 8),
+                      ActionChip(
+                        avatar: const Icon(Icons.alarm_add_rounded,
+                            size: 16, color: Color(0xFF38BDF8)),
+                        label: Text(
+                            en
+                                ? 'Fajr Alarm (5:18 AM)'
+                                : 'منبه صلاة الفجر (5:18 ص)',
+                            style: const TextStyle(
+                                fontSize: 12, color: Color(0xFFE3E3E3))),
+                        backgroundColor: const Color(0xFF1A293A),
+                        side: const BorderSide(color: Color(0xFF38BDF8)),
+                        onPressed: () => _executeCommandInLive(
+                            'اضبط منبه صلاة الفجر الساعة 5:18 صباحاً'),
+                      ),
+                      const SizedBox(width: 8),
+                      ActionChip(
+                        avatar: const Icon(Icons.timer_outlined,
+                            size: 16, color: Color(0xFF81C995)),
+                        label: Text(
+                            en ? '10-min Countdown' : 'عد تنازلي 10 دقائق',
+                            style: const TextStyle(
+                                fontSize: 12, color: Color(0xFFE3E3E3))),
+                        backgroundColor: const Color(0xFF193026),
+                        side: const BorderSide(color: Color(0xFF81C995)),
+                        onPressed: () => _executeCommandInLive(
+                            'اضبط عد تنازلي لمدة 10 دقائق'),
+                      ),
+                      for (final act in en
+                          ? const [
+                              ('scroll_down', 'Scroll Down', Icons.arrow_downward_rounded),
+                              ('scroll_up', 'Scroll Up', Icons.arrow_upward_rounded),
+                              ('open_notifications', 'Notifications', Icons.notifications_rounded),
+                              ('back', 'Back', Icons.arrow_back_rounded),
+                              ('home', 'Home', Icons.home_rounded),
+                            ]
+                          : const [
+                              ('scroll_down', 'التمرير للأسفل', Icons.arrow_downward_rounded),
+                              ('scroll_up', 'التمرير للأعلى', Icons.arrow_upward_rounded),
+                              ('open_notifications', 'شريط الإشعارات', Icons.notifications_rounded),
+                              ('back', 'رجوع', Icons.arrow_back_rounded),
+                              ('home', 'الرئيسية', Icons.home_rounded),
+                            ]) ...[
+                        const SizedBox(width: 8),
+                        ActionChip(
+                          avatar: Icon(act.$3,
+                              size: 16, color: const Color(0xFFA8C7FA)),
+                          label: Text(act.$2,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Color(0xFFE3E3E3))),
+                          backgroundColor: cardDark,
+                          side: const BorderSide(color: borderDark),
+                          onPressed: () async {
+                            final res =
+                                await widget.live.executeDeviceControl(act.$1);
+                            if (mounted) {
+                              setState(() => _statusText = res.message);
+                            }
+                          },
                         ),
                       ],
                     ],
                   ),
                 ),
-              ],
+
+                if (_showControlsDrawer && _isAndroid) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            widget.live.openOverlayPermissionsIfNeeded(),
+                        icon: const Icon(Icons.bubble_chart_rounded, size: 16),
+                        label: Text(en
+                            ? 'Show Tobi orb over apps'
+                            : 'إظهار دائرة توبي فوق التطبيقات'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            widget.live.openAccessibilitySettings(),
+                        icon: const Icon(Icons.accessibility_new_rounded,
+                            size: 16),
+                        label: Text(en
+                            ? 'Enable full screen control'
+                            : 'تفعيل التحكم الكامل في الشاشة'),
+                      ),
+                    ],
+                  ),
+                ],
+
+                if (_songResult != null) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: cardDark,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: borderDark),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          en
+                              ? 'Song: ${_songResult!['song_title'] ?? 'Unknown'}'
+                              : 'الأغنية: ${_songResult!['song_title'] ?? 'غير محددة'}',
+                          style: const TextStyle(
+                              color: Color(0xFFA8C7FA),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16),
+                        ),
+                        if ('${_songResult!['artist'] ?? ''}'.isNotEmpty)
+                          Text(
+                              en
+                                  ? 'Artist: ${_songResult!['artist']}'
+                                  : 'الفنان: ${_songResult!['artist']}',
+                              style:
+                                  const TextStyle(color: Color(0xFFE3E3E3))),
+                        if ('${_songResult!['lyrics_snippet'] ?? ''}'
+                            .isNotEmpty)
+                          Text(
+                              en
+                                  ? 'Lyrics heard: "${_songResult!['lyrics_snippet']}"'
+                                  : 'كلمات مسموعة: "${_songResult!['lyrics_snippet']}"',
+                              style: const TextStyle(
+                                  color: Color(0xFF9AA0A6), fontSize: 12)),
+                        if ('${_songResult!['youtube_query'] ?? ''}'
+                            .isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () => widget.appLauncher.launch(
+                              ChatLaunchAction(
+                                type: 'open_app',
+                                id: 'youtube',
+                                label: en ? 'YouTube' : 'يوتيوب',
+                                target: '${_songResult!['youtube_query']}',
+                                url:
+                                    'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent('${_songResult!['youtube_query']}')}',
+                              ),
+                            ),
+                            icon: const Icon(Icons.play_circle_fill_rounded),
+                            label: Text(
+                                en ? 'Play on YouTube' : 'تشغيل على يوتيوب'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1284,9 +1643,11 @@ class _LiveServiceClockCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF171C24),
+        color: const Color(0xFF131C2E),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.4)),
+        border: Border.all(
+          color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1299,7 +1660,7 @@ class _LiveServiceClockCard extends StatelessWidget {
                 AppPreferencesController.instance.isEnglish
                     ? 'Utilities'
                     : 'خدمات عامة',
-                style: TextStyle(
+                style: const TextStyle(
                   color: Color(0xFF9AA0A6),
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
@@ -1320,7 +1681,7 @@ class _LiveServiceClockCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFF282A2C),
+              color: const Color(0xFF1E293B),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(

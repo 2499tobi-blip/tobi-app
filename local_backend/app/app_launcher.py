@@ -43,10 +43,10 @@ _KNOWN_TARGETS: tuple[AppTarget, ...] = (
     AppTarget(
         id="whatsapp",
         label_ar="واتساب",
-        url="https://web.whatsapp.com",
+        url="https://api.whatsapp.com/send",
         android_packages=("com.whatsapp", "com.whatsapp.w4b"),
         windows_executables=(),
-        aliases=("whatsapp", "واتساب", "الواتساب", "واتس", "الواتس", "وتساب"),
+        aliases=("whatsapp", "واتساب", "الواتساب", "واتس", "الواتس", "وتساب", "الوتساب"),
     ),
     AppTarget(
         id="facebook",
@@ -194,14 +194,108 @@ _KNOWN_TARGETS: tuple[AppTarget, ...] = (
         windows_executables=("chrome.exe", "msedge.exe"),
         aliases=("chrome", "كروم", "جوجل كروم", "المتصفح"),
     ),
+    AppTarget(
+        id="messenger",
+        label_ar="ماسنجر",
+        url="https://www.messenger.com",
+        android_packages=("com.facebook.orca", "com.facebook.mlite"),
+        windows_executables=(),
+        aliases=("messenger", "ماسنجر", "الماسنجر", "مسنجر"),
+    ),
+    AppTarget(
+        id="camera",
+        label_ar="الكاميرا",
+        url=None,
+        android_packages=("com.sec.android.app.camera", "com.android.camera", "com.android.camera2", "com.google.android.GoogleCamera"),
+        windows_executables=(),
+        aliases=("camera", "كاميرا", "الكاميرا", "الكامرة"),
+    ),
+    AppTarget(
+        id="settings",
+        label_ar="الإعدادات",
+        url=None,
+        android_packages=("com.android.settings",),
+        windows_executables=(),
+        aliases=("settings", "الاعدادات", "الإعدادات", "الضبط", "اعدادات", "إعدادات"),
+    ),
+    AppTarget(
+        id="phone",
+        label_ar="الهاتف والاتصال",
+        url=None,
+        android_packages=("com.samsung.android.dialer", "com.google.android.dialer", "com.android.dialer"),
+        windows_executables=(),
+        aliases=("phone", "dialer", "الهاتف", "المكالمات", "الاتصال", "التلفون"),
+    ),
+    AppTarget(
+        id="contacts",
+        label_ar="جهات الاتصال",
+        url=None,
+        android_packages=("com.samsung.android.app.contacts", "com.google.android.contacts", "com.android.contacts"),
+        windows_executables=(),
+        aliases=("contacts", "جهات الاتصال", "الأسماء", "الاسماء"),
+    ),
+    AppTarget(
+        id="messages",
+        label_ar="الرسائل",
+        url=None,
+        android_packages=("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms"),
+        windows_executables=(),
+        aliases=("sms", "messages", "الرسائل", "رسائل"),
+    ),
+    AppTarget(
+        id="clock",
+        label_ar="الساعة والمنبه",
+        url=None,
+        android_packages=("com.sec.android.app.clockpackage", "com.google.android.deskclock", "com.android.deskclock"),
+        windows_executables=(),
+        aliases=("clock", "الساعة", "ساعة", "المنبه"),
+    ),
+    AppTarget(
+        id="gallery",
+        label_ar="المعرض والاستوديو",
+        url="https://photos.google.com",
+        android_packages=("com.sec.android.gallery3d", "com.google.android.apps.photos", "com.android.gallery3d"),
+        windows_executables=(),
+        aliases=("gallery", "photos", "المعرض", "الاستوديو", "استوديو", "الصور"),
+    ),
+    AppTarget(
+        id="playstore",
+        label_ar="متجر بلاي",
+        url="https://play.google.com",
+        android_packages=("com.android.vending",),
+        windows_executables=(),
+        aliases=("play store", "google play", "متجر بلاي", "جوجل بلاي", "المتجر", "بلاي ستور"),
+    ),
+    AppTarget(
+        id="calendar",
+        label_ar="التقويم",
+        url="https://calendar.google.com",
+        android_packages=("com.samsung.android.calendar", "com.google.android.calendar"),
+        windows_executables=(),
+        aliases=("calendar", "التقويم", "النتيجة", "المفكرة والتقويم"),
+    ),
 )
 
 _WINDOWS_SAFE_EXE_ALLOWLIST = {"notepad.exe", "calc.exe", "mspaint.exe", "explorer.exe"}
 
 _OPEN_PREFIX_RE = re.compile(
-    r"^\s*(?:من فضلك|لو سمحت|يا توبي|يا زول|عاوزك|دايرك|ابغى|ممكن|أبغى|لو تكرمت)?[\s،,]*"
+    r"^\s*(?:من فضلك|لو سمحت|يا توبي|يا زول|عاوزك|عايزك|دايرك|داير|عاوز|عايز|ابغى|ممكن|أبغى|لو تكرمت)?[\s،,]*"
     r"(?:تفتح\s+لي|افتح\s+لي|افتح|إفتح|تفتح|شغّل\s+لي|شغل\s+لي|شغل|شغّل|فك\s+لي|فك|"
-    r"وديني\s+لـ?|ادخل\s+على|ادخل|open|launch|start|go\s+to)\s+(.+?)\s*$",
+    r"وديني\s+(?:لـ?|على)|ادخل\s+(?:لي\s+)?على|ادخل|دور\s+لي\s+على|open|launch|start|go\s+to)\s+(.+?)\s*$",
+    re.IGNORECASE,
+)
+
+_WHATSAPP_WORD_RE = r"(?:واتساب|الواتساب|واتس\s*اب|الواتس|واتس|وتساب|الوتساب|whatsapp)"
+_WA_SEND_RE = re.compile(
+    rf"^\s*(?:من فضلك|لو سمحت|يا توبي|يا زول|ممكن|عاوزك|عايزك|دايرك|داير|ابغى|أبغى)?[\s،,]*"
+    rf"(?:(?:افتح\s+(?:لي\s+)?{_WHATSAPP_WORD_RE}\s*(?:و\s*)?)?"
+    rf"(?:أرسل|ارسل|إرسال|ابعت|أبعث|ابعث|راسل|كلم|كلّم|تواصل\s+مع|دز|send(?:\s+a)?\s+message(?:\s+to)?)"
+    rf"|افتح\s+(?:لي\s+)?(?:محادث[ةه]|شات|رسالة|دردشة)\s*(?:مع|إلى|الى|لـ?)?)"
+    rf"\s*(?:رسالة|رساله|مسج|message)?\s*(?:إلى|الى|لـ?|ل|مع|to|for)?\s*(.+)$",
+    re.IGNORECASE,
+)
+_WA_MSG_SPLIT_RE = re.compile(
+    r"(?:\s+(?:مفادها|نصها|محتواها|وتقول|وقول\s*ل[هي]|واكتب|تقول|قائلا|قائل[ةه]?|بـ\s*[:\"']|say(?:ing)?|text(?:ing)?)\s+|\s*[:\-،]\s*)",
     re.IGNORECASE,
 )
 
@@ -418,11 +512,102 @@ def resolve_device_control_intent(message: str) -> dict[str, Any] | None:
     return None
 
 
+def _normalize_wa_phone(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    if not digits:
+        return ""
+    if digits.startswith("00"):
+        digits = digits[2:]
+    elif len(digits) == 10 and (digits.startswith("09") or digits.startswith("01")):
+        # Standard Sudanese mobile format (09xxxxxxxx / 01xxxxxxxx) -> +249
+        digits = f"249{digits[1:]}"
+    return digits if len(digits) >= 8 else ""
+
+
+def resolve_whatsapp_action_intent(message: str) -> dict[str, Any] | None:
+    cleaned = _normalize_digits(message.strip()).strip("؟?!.،,\"'")
+    lowered = cleaned.lower()
+    if not re.search(_WHATSAPP_WORD_RE, cleaned, re.IGNORECASE):
+        return None
+
+    m = _WA_SEND_RE.match(cleaned)
+    body = ""
+    if m:
+        remainder = m.group(1).strip()
+    else:
+        # Fallback for forms like "افتح واتساب حسن" / "واتساب حسن"
+        wa_open_m = re.match(
+            rf"^(?:افتح\s+(?:لي\s+)?|شغّل\s+|شغل\s+)?{_WHATSAPP_WORD_RE}\s+(.+)$",
+            cleaned,
+            re.IGNORECASE,
+        )
+        if not wa_open_m:
+            return None
+        remainder = wa_open_m.group(1).strip()
+
+    # Check if message body was explicitly provided after a cue ("نصها ...", "قول له ...", ":")
+    split_m = _WA_MSG_SPLIT_RE.search(remainder)
+    if split_m:
+        recipient_part = remainder[: split_m.start()].strip()
+        body = remainder[split_m.end() :].strip(" \"'«»")
+    else:
+        recipient_part = remainder
+
+    # Remove trailing/embedded WhatsApp prepositions ("في الواتساب", "على الواتس", "عبر واتساب")
+    recipient_part = re.sub(
+        rf"\s*(?:في|على|عبر|من|ب|عن\s+طريق|on|in|via)?\s*{_WHATSAPP_WORD_RE}\s*",
+        " ",
+        recipient_part,
+        flags=re.IGNORECASE,
+    )
+    body = re.sub(
+        rf"\s*(?:في|على|عبر|عن\s+طريق|on|via)\s+{_WHATSAPP_WORD_RE}\s*$",
+        "",
+        body,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    recipient_part = re.sub(r"^(?:إلى|الى|لـ?|مع|ال|الأستاذ|الأخ|الاخ|صديقي|زميلي)\s+", "", recipient_part).strip(" \"'،,")
+    # Also strip standalone leading 'ل' only if followed by known prefix? No, avoid stripping names starting with L (e.g. لؤي)!
+    if not recipient_part:
+        return None
+
+    phone_digits = _normalize_wa_phone(recipient_part)
+    if phone_digits:
+        url = f"https://wa.me/{phone_digits}"
+        if body:
+            url += f"?text={quote_plus(body)}"
+        contact_name = ""
+        display = phone_digits
+    else:
+        contact_name = recipient_part
+        text_for_link = body or f"السلام عليكم يا {contact_name}"
+        url = f"https://api.whatsapp.com/send?text={quote_plus(text_for_link)}"
+        display = contact_name
+
+    # Keep lowercase unused var away
+    _ = lowered
+    return {
+        "type": "open_app",
+        "id": "whatsapp_chat",
+        "label": f"واتساب • {display}",
+        "target": display,
+        "contact_name": contact_name,
+        "phone": phone_digits,
+        "prefill_text": body,
+        "url": url,
+        "android_packages": ["com.whatsapp", "com.whatsapp.w4b"],
+        "windows_executable": None,
+        "supports_local": False,
+    }
+
+
 def resolve_device_action(message: str) -> dict[str, Any] | None:
-    """Resolves alarm, timer, screen control, or app launch intents from user text."""
+    """Resolves alarm, timer, screen control, WhatsApp chat, or app launch intents from user text."""
     return (
         resolve_alarm_or_timer_intent(message)
         or resolve_device_control_intent(message)
+        or resolve_whatsapp_action_intent(message)
         or resolve_open_intent(message)
     )
 
