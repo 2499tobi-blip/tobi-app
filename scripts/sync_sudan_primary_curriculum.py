@@ -288,7 +288,8 @@ def _get_sync_client() -> httpx.Client:
     if client is None or client.is_closed:
         client = httpx.Client(
             follow_redirects=True,
-            timeout=httpx.Timeout(60.0, connect=15.0),
+            http2=False,
+            timeout=httpx.Timeout(connect=20.0, read=180.0, write=30.0, pool=30.0),
             headers=HEADERS,
             limits=httpx.Limits(max_keepalive_connections=4, max_connections=6),
         )
@@ -317,34 +318,64 @@ def _download_pdf_sync_with_retry(
             return True, "cached"
 
     dest.parent.mkdir(parents=True, exist_ok=True)
+    part_dest = dest.with_suffix(".pdf.part")
     url = item["download_url"]
+    gid = item.get("gdrive_id")
+    candidate_urls = [url]
+    if gid:
+        candidate_urls.extend(
+            [
+                f"https://drive.usercontent.google.com/download?id={gid}&export=download&confirm=t",
+                f"https://drive.google.com/uc?export=download&confirm=t&id={gid}",
+            ]
+        )
     is_almualm = "almualm.com" in url
 
+    def _stream_to_bytes(client: httpx.Client, target_url: str, *, params: dict[str, str] | None = None) -> tuple[int, bytes]:
+        with client.stream(
+            "GET",
+            target_url,
+            params=params,
+            timeout=httpx.Timeout(connect=20.0, read=180.0, write=30.0, pool=30.0),
+        ) as resp:
+            if resp.status_code != 200:
+                return resp.status_code, b""
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in resp.iter_bytes(131072):
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > 150 * 1024 * 1024:
+                    return 413, b""
+            return 200, b"".join(chunks)
+
+    def _write_verified(data: bytes, tag: str) -> tuple[bool, str] | None:
+        if data.startswith(b"%PDF") and len(data) > 512:
+            part_dest.write_bytes(data)
+            part_dest.replace(dest)
+            return True, tag
+        return None
+
     def _attempt_once(attempt: int) -> tuple[bool | None, str]:
+        target_url = candidate_urls[attempt % len(candidate_urls)]
         try:
             if is_almualm:
                 time.sleep(0.25)
             client = _get_sync_client()
-            with client.stream("GET", url, timeout=httpx.Timeout(60.0, connect=15.0)) as resp:
-                if resp.status_code != 200:
-                    if resp.status_code in {404, 410}:
-                        return False, f"http_{resp.status_code}"
-                    if attempt < 2:
-                        time.sleep(1.0 * (attempt + 1))
-                        return None, f"retry_{resp.status_code}"
-                    return False, f"http_{resp.status_code}"
-                chunks: list[bytes] = []
-                total = 0
-                for chunk in resp.iter_bytes(65536):
-                    chunks.append(chunk)
-                    total += len(chunk)
-                    if total > 120 * 1024 * 1024:
-                        return False, "too_large"
-                data = b"".join(chunks)
+            status_code, data = _stream_to_bytes(client, target_url)
+            if status_code == 413:
+                return False, "too_large"
+            if status_code != 200:
+                if status_code in {404, 410}:
+                    return False, f"http_{status_code}"
+                if attempt < 3:
+                    time.sleep(1.5 * (attempt + 1))
+                    return None, f"retry_{status_code}"
+                return False, f"http_{status_code}"
 
-            if data.startswith(b"%PDF") and len(data) > 512:
-                dest.write_bytes(data)
-                return True, "downloaded"
+            written = _write_verified(data, "downloaded")
+            if written:
+                return written
 
             # Handle Google Drive virus scan confirmation HTML page
             if b"drive.usercontent.google.com" in data or b"confirm=" in data or b"uuid=" in data:
@@ -352,53 +383,57 @@ def _download_pdf_sync_with_retry(
                 action_m = re.search(r'<form[^>]*action=["\']([^"\']+)["\']', html_body, re.I)
                 if action_m:
                     action_url = htmllib.unescape(action_m.group(1))
-                    params = dict(
-                        re.findall(
-                            r'<input[^>]*name=["\']([^"\']+)["\'][^>]*value=["\']([^"\']*)["\']',
-                            html_body,
-                            re.I,
-                        )
-                    )
+                    params: dict[str, str] = {}
+                    for tag in re.findall(r"<input\b[^>]*>", html_body, re.I):
+                        nm = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
+                        vm = re.search(r'value=["\']([^"\']*)["\']', tag, re.I)
+                        if nm:
+                            params[nm.group(1)] = htmllib.unescape(vm.group(1) if vm else "")
                     if params:
-                        with client.stream("GET", action_url, params=params, timeout=60.0) as resp2:
-                            if resp2.status_code == 200:
-                                d2 = resp2.read()
-                                if d2.startswith(b"%PDF") and len(d2) > 512:
-                                    dest.write_bytes(d2)
-                                    return True, "downloaded_confirm"
-                confirm_m = re.search(r'confirm=([0-9A-Za-z_-]+)', html_body)
-                if confirm_m and item.get("gdrive_id"):
+                        s2, d2 = _stream_to_bytes(client, action_url, params=params)
+                        if s2 == 200:
+                            written = _write_verified(d2, "downloaded_confirm")
+                            if written:
+                                return written
+                confirm_m = re.search(r"confirm=([0-9A-Za-z_-]+)", html_body)
+                if confirm_m and gid:
                     c_url = (
-                        f"https://drive.usercontent.google.com/u/0/uc"
-                        f"?id={item['gdrive_id']}&export=download&confirm={confirm_m.group(1)}"
+                        f"https://drive.usercontent.google.com/download"
+                        f"?id={gid}&export=download&confirm={confirm_m.group(1)}"
                     )
-                    with client.stream("GET", c_url, timeout=60.0) as resp2:
-                        if resp2.status_code == 200:
-                            d2 = resp2.read()
-                            if d2.startswith(b"%PDF") and len(d2) > 512:
-                                dest.write_bytes(d2)
-                                return True, "downloaded_confirm"
+                    s2, d2 = _stream_to_bytes(client, c_url)
+                    if s2 == 200:
+                        written = _write_verified(d2, "downloaded_confirm")
+                        if written:
+                            return written
 
-            if attempt < 2:
-                time.sleep(1.0 * (attempt + 1))
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
                 return None, "retry_not_pdf"
             return False, "not_pdf"
         except Exception as exc:
             _reset_sync_client()
-            if attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
+            if attempt < 3:
+                time.sleep(2.0 * (attempt + 1))
                 return None, f"retry_{type(exc).__name__}"
             return False, type(exc).__name__
 
-    for attempt in range(3):
-        if is_almualm:
-            with _ALMUALM_SEM:
+    try:
+        for attempt in range(4):
+            if is_almualm:
+                with _ALMUALM_SEM:
+                    ok, status = _attempt_once(attempt)
+            else:
                 ok, status = _attempt_once(attempt)
-        else:
-            ok, status = _attempt_once(attempt)
-        if ok is not None:
-            return ok, status
-    return False, "failed"
+            if ok is not None:
+                return ok, status
+        return False, "failed"
+    finally:
+        if part_dest.exists():
+            try:
+                part_dest.unlink()
+            except OSError:
+                pass
 
 
 def _build_rag_and_save(
@@ -726,7 +761,7 @@ async def resume_from_existing_catalog() -> None:
     stats: dict[str, int] = {}
     failed_examples: list[tuple[str, str]] = []
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         future_to_item = {
             pool.submit(
                 _download_pdf_sync_with_retry,
@@ -749,11 +784,20 @@ async def resume_from_existing_catalog() -> None:
                 p = DOWNLOAD_ROOT / it["local_rel_path"]
                 total_bytes += p.stat().st_size
                 it["size_mb"] = round(p.stat().st_size / (1024 * 1024), 2)
+                if status != "cached":
+                    print(
+                        f"   [{done_count}/{len(all_items)}] + {it['size_mb']} MB | {it['title'][:55]}",
+                        flush=True,
+                    )
             else:
                 it["local_rel_path"] = ""
+                print(
+                    f"   [{done_count}/{len(all_items)}] x {status} | {it['title'][:55]}",
+                    flush=True,
+                )
                 if len(failed_examples) < 10:
                     failed_examples.append((it["title"][:60], status))
-            if done_count % 20 == 0 or done_count == len(all_items):
+            if done_count % 25 == 0 or done_count == len(all_items):
                 print(
                     f"   Progress: {done_count}/{len(all_items)} | {stats} | {total_bytes / (1024 * 1024):.1f} MB",
                     flush=True,
@@ -769,12 +813,12 @@ async def resume_from_existing_catalog() -> None:
     downloaded_count, indexed_count, gz_size = _build_rag_and_save(
         grades_data=grades_data, all_items=all_items, max_chars=MAX_CHARS_PER_BOOK
     )
-    if gz_size > 20 * 1024 * 1024:
+    if gz_size > 12 * 1024 * 1024:
         print(
-            f"   RAG gz is {gz_size / (1024 * 1024):.1f} MB (>20 MB), rebuilding with 45k chars/book..."
+            f"   RAG gz is {gz_size / (1024 * 1024):.1f} MB (>12 MB), rebuilding with 35k chars/book..."
         )
         downloaded_count, indexed_count, gz_size = _build_rag_and_save(
-            grades_data=grades_data, all_items=all_items, max_chars=45_000
+            grades_data=grades_data, all_items=all_items, max_chars=35_000
         )
 
     print(
