@@ -60,8 +60,13 @@ void main() {
 
     await tester.tap(find.text('الأستاذ'));
     await tester.pumpAndSettle();
-    expect(find.text('رياضيات'), findsOneWidget);
+    expect(find.text('المنهج السوداني — المرحلة الثانوية'), findsOneWidget);
     expect(find.text('أسلوب الشرح:'), findsNothing);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -260));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مذاكرة ذكية حسب المادة والمسار'));
+    await tester.pumpAndSettle();
+    expect(find.text('رياضيات'), findsOneWidget);
     await tester.tap(find.text('رياضيات'));
     await tester.pumpAndSettle();
     expect(find.text('أسلوب الشرح:'), findsOneWidget);
@@ -551,6 +556,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('الأستاذ الخصوصي (رياضيات وإنجليزي)'), findsOneWidget);
+    expect(find.text('المنهج السوداني — المرحلة الثانوية'), findsOneWidget);
+    expect(find.text('الصف الأول الثانوي'), findsOneWidget);
+    await tester.ensureVisible(find.text('مذاكرة ذكية حسب المادة والمسار'));
+    await tester.tap(find.text('مذاكرة ذكية حسب المادة والمسار'));
+    await tester.pumpAndSettle();
     expect(find.text('عربي'), findsOneWidget);
     expect(find.text('رياضيات'), findsOneWidget);
     expect(find.text('إنجليزي'), findsOneWidget);
@@ -571,6 +581,8 @@ void main() {
     expect(field.controller?.text, 'حل المعادلة 2x + 6 = 14 خطوة بخطوة');
 
     await tester.tap(find.text('المواد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ثانوي').first);
     await tester.pumpAndSettle();
 
     // Switch to Primary -> manual subject entry
@@ -617,9 +629,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Default Secondary stage shows compact Sudanese Secondary library tile cleanly above quick subjects
+    // Default Secondary stage renders the Sudanese Secondary grades directly on main view
     expect(find.text('المنهج السوداني — المرحلة الثانوية'), findsOneWidget);
-    expect(find.text('رياضيات'), findsOneWidget);
+    expect(find.text('الصف الأول الثانوي'), findsOneWidget);
+    await tester.ensureVisible(find.text('امتحانات الشهادة الثانوية السودانية'));
+    expect(find.text('امتحانات الشهادة الثانوية السودانية'), findsOneWidget);
 
     await tester.tap(find.text('ابتدائي / أساس'));
     await tester.pumpAndSettle();
@@ -659,10 +673,8 @@ void main() {
     await tester.tap(find.text('الصفوف'));
     await tester.pumpAndSettle();
 
-    // Open Secondary Curriculum library -> الصف الأول الثانوي -> مادة الفيزياء -> ذاكر مع توبي
+    // Open Secondary -> الصف الأول الثانوي directly on main Secondary view -> مادة الفيزياء
     await tester.tap(find.text('ثانوي'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('المنهج السوداني — المرحلة الثانوية'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('الصف الأول الثانوي'));
     await tester.tap(find.text('الصف الأول الثانوي'));
@@ -1895,7 +1907,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Secondary'), findsOneWidget);
     expect(find.text('University'), findsOneWidget);
-    expect(find.text('Mathematics'), findsOneWidget);
+    expect(find.text('Sudanese Curriculum — Secondary'), findsOneWidget);
+    expect(find.text('1st Secondary'), findsNothing);
+    expect(find.text('الصف الأول الثانوي'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Games'));

@@ -139,6 +139,10 @@ void main() {
 
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('مذاكرة ذكية حسب المادة والمسار'));
+    await tester.tap(find.text('مذاكرة ذكية حسب المادة والمسار'));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('رياضيات'));
     await tester.pumpAndSettle();
 
@@ -228,10 +232,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('الأستاذ الخصوصي'), findsOneWidget);
-      expect(find.text('رياضيات'), findsOneWidget);
+      expect(find.text('المنهج السوداني — المرحلة الثانوية'), findsOneWidget);
       expect(find.text('أسلوب الشرح:'), findsNothing);
       expect(tester.takeException(), isNull,
           reason: 'Unexpected overflow/exception in catalog at $size');
+
+      await tester.ensureVisible(find.text('مذاكرة ذكية حسب المادة والمسار'));
+      await tester.tap(find.text('مذاكرة ذكية حسب المادة والمسار'));
+      await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('رياضيات'));
       await tester.tap(find.text('رياضيات'));
@@ -248,6 +256,8 @@ void main() {
           reason: 'Unexpected overflow/exception in secondary workspace at $size');
 
       await tester.tap(find.text('المواد'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ثانوي').first);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('ابتدائي / أساس'));

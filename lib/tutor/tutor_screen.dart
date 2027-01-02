@@ -89,7 +89,7 @@ class TutorScreen extends StatefulWidget {
 enum _TutorView {
   catalog,
   collegeMajors,
-  secondaryCurriculum,
+  secondaryQuickSubjects,
   primaryGradeSubjects,
   primarySubjectResources,
   workspace,
@@ -2231,8 +2231,8 @@ class _TutorScreenState extends State<TutorScreen> {
               _TutorView.workspace => _buildTutorWorkspaceView(
                   context, en, lesson, steps, phrases, accent),
               _TutorView.collegeMajors => _buildCollegeMajorsView(en, accent),
-              _TutorView.secondaryCurriculum =>
-                _buildSecondaryCurriculumView(en, accent),
+              _TutorView.secondaryQuickSubjects =>
+                _buildSecondaryQuickSubjectsView(en, accent),
               _TutorView.primaryGradeSubjects =>
                 _buildPrimaryGradeSubjectsView(en, accent),
               _TutorView.primarySubjectResources =>
@@ -2253,7 +2253,6 @@ class _TutorScreenState extends State<TutorScreen> {
     final faculties = TutorCatalog.universityFaculties
         .where((f) => f.id != 'all')
         .toList(growable: false);
-    final subjects = TutorCatalog.secondarySubjectsForTrack(_secondaryTrack);
 
     return ListView(
       key: const ValueKey('tutor_catalog_hub'),
@@ -2312,55 +2311,22 @@ class _TutorScreenState extends State<TutorScreen> {
             }),
           ),
         ] else if (_level == 'intermediate') ...[
-          if ((_sudanCurriculum?.secondaryGrades ?? const []).isNotEmpty) ...[
-            _TutorNavTile(
-              icon: Icons.auto_stories_rounded,
-              accent: const Color(0xFFA78BFA),
-              title: en
-                  ? 'Sudanese Curriculum — Secondary'
-                  : 'المنهج السوداني — المرحلة الثانوية',
-              subtitle: en
-                  ? '${_sudanCurriculum!.secondaryGrades.length} sections • ${_sudanCurriculum!.secondaryTotalItems} books, exams & Certificate'
-                  : '${_sudanCurriculum!.secondaryGrades.length} صفوف • ${_sudanCurriculum!.secondaryTotalItems} كتاباً وامتحاناً (${_sudanCurriculum!.secondaryIndexedRagCount} جاهز للمذاكرة)',
-              onTap: () => setState(() {
-                _selectedCurriculumStage = 'secondary';
-                _view = _TutorView.secondaryCurriculum;
-              }),
-            ),
-            const SizedBox(height: 10),
-          ],
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final tr in TutorCatalog.secondaryTracks) ...[
-                  _MiniSelectPill(
-                    label: TutorCatalog.trackLabel(tr.$1, en),
-                    icon: tr.$3,
-                    selected: _secondaryTrack == tr.$1,
-                    accent: accent,
-                    onTap: () => setState(() => _secondaryTrack = tr.$1),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ],
-            ),
+          ..._buildSudanSecondaryCatalogItems(en, accent),
+          const SizedBox(height: 4),
+          _TutorNavTile(
+            icon: Icons.auto_awesome_rounded,
+            accent: accent,
+            title: en
+                ? 'Quick AI Study by Track & Subject'
+                : 'مذاكرة ذكية حسب المادة والمسار',
+            subtitle: en
+                ? 'Scientific • Literary • All subjects'
+                : 'المسار العلمي • المسار الأدبي • كل المواد',
+            onTap: () => setState(() {
+              _activeCurriculumItem = null;
+              _view = _TutorView.secondaryQuickSubjects;
+            }),
           ),
-          const SizedBox(height: 12),
-          for (final sub in subjects) ...[
-            _TutorNavTile(
-              icon: sub.icon,
-              accent: sub.accent,
-              title: TutorCatalog.subjectLabel(sub, en),
-              subtitle: en ? 'Tap to study & quiz' : 'اضغط لفتح الشرح والاختبار',
-              onTap: () => setState(() {
-                _activeCurriculumItem = null;
-                _secondarySubjectId = sub.id;
-                _view = _TutorView.workspace;
-              }),
-            ),
-            const SizedBox(height: 8),
-          ],
         ] else ...[
           ..._buildSudanPrimaryCatalogItems(en, accent),
         ],
@@ -2728,9 +2694,10 @@ class _TutorScreenState extends State<TutorScreen> {
     );
   }
 
-  Widget _buildSecondaryCurriculumView(bool en, Color accent) {
+  Widget _buildSecondaryQuickSubjectsView(bool en, Color accent) {
+    final subjects = TutorCatalog.secondarySubjectsForTrack(_secondaryTrack);
     return ListView(
-      key: const ValueKey('secondary_curriculum_view'),
+      key: const ValueKey('secondary_quick_subjects_view'),
       padding: EdgeInsets.fromLTRB(
         18,
         widget.embedded ? 14 : 14,
@@ -2756,13 +2723,11 @@ class _TutorScreenState extends State<TutorScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                en
-                    ? 'Sudanese Secondary Library'
-                    : 'مكتبة المنهج السوداني — ثانوي',
+                en ? 'Study by Track & Subject' : 'المواد والمسارات الدراسية',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFFA78BFA),
+                style: TextStyle(
+                  color: accent,
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -2771,7 +2736,38 @@ class _TutorScreenState extends State<TutorScreen> {
           ],
         ),
         const SizedBox(height: 12),
-        ..._buildSudanSecondaryCatalogItems(en, accent),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final tr in TutorCatalog.secondaryTracks) ...[
+                _MiniSelectPill(
+                  label: TutorCatalog.trackLabel(tr.$1, en),
+                  icon: tr.$3,
+                  selected: _secondaryTrack == tr.$1,
+                  accent: accent,
+                  onTap: () => setState(() => _secondaryTrack = tr.$1),
+                ),
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final sub in subjects) ...[
+          _TutorNavTile(
+            icon: sub.icon,
+            accent: sub.accent,
+            title: TutorCatalog.subjectLabel(sub, en),
+            subtitle: en ? 'Tap to study & quiz' : 'اضغط لفتح الشرح والاختبار',
+            onTap: () => setState(() {
+              _activeCurriculumItem = null;
+              _secondarySubjectId = sub.id;
+              _view = _TutorView.workspace;
+            }),
+          ),
+          const SizedBox(height: 8),
+        ],
       ],
     );
   }
@@ -2797,10 +2793,7 @@ class _TutorScreenState extends State<TutorScreen> {
         Row(
           children: [
             FilledButton.tonalIcon(
-              onPressed: () => setState(() => _view =
-                  _selectedCurriculumStage == 'secondary'
-                      ? _TutorView.secondaryCurriculum
-                      : _TutorView.catalog),
+              onPressed: () => setState(() => _view = _TutorView.catalog),
               style: FilledButton.styleFrom(
                 backgroundColor: GeminiPalette.surfaceHigh,
                 foregroundColor: GeminiPalette.textPrimary,
@@ -3362,6 +3355,8 @@ class _TutorScreenState extends State<TutorScreen> {
                   _view = _TutorView.collegeMajors;
                 } else if (_activeCurriculumItem != null) {
                   _view = _TutorView.primarySubjectResources;
+                } else if (_level == 'intermediate') {
+                  _view = _TutorView.secondaryQuickSubjects;
                 } else {
                   _view = _TutorView.catalog;
                 }
