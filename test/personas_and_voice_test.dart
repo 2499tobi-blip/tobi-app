@@ -617,13 +617,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Default Secondary stage shows compact Sudanese Secondary library tile cleanly above quick subjects
+    expect(find.text('المنهج السوداني — المرحلة الثانوية'), findsOneWidget);
+    expect(find.text('رياضيات'), findsOneWidget);
+
     await tester.tap(find.text('ابتدائي / أساس'));
     await tester.pumpAndSettle();
 
-    expect(find.text('المنهج السوداني — المرحلة الابتدائية'), findsOneWidget);
+    expect(find.text('المنهج السوداني — المرحلة الابتدائية والأساس'),
+        findsOneWidget);
     expect(find.text('الصف الأول الابتدائي'), findsOneWidget);
-    await tester.ensureVisible(find.text('الصف السادس الابتدائي'));
-    expect(find.text('الصف السادس الابتدائي'), findsOneWidget);
+    await tester.ensureVisible(find.text('الصف الثالث المتوسط (تاسع)'));
+    expect(find.text('الصف الثالث المتوسط (تاسع)'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(find.text('الصف الأول الابتدائي'));
@@ -643,6 +648,30 @@ void main() {
     await tester.tap(find.text('ذاكر مع توبي').first);
     await tester.pumpAndSettle();
 
+    expect(find.text('فتح الكتاب PDF'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Navigate back up to catalog (Workspace -> Resources -> Subjects -> Grades/Catalog)
+    await tester.tap(find.text('المواد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المواد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الصفوف'));
+    await tester.pumpAndSettle();
+
+    // Open Secondary Curriculum library -> الصف الأول الثانوي -> مادة الفيزياء -> ذاكر مع توبي
+    await tester.tap(find.text('ثانوي'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المنهج السوداني — المرحلة الثانوية'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('الصف الأول الثانوي'));
+    await tester.tap(find.text('الصف الأول الثانوي'));
+    await tester.pumpAndSettle();
+    expect(find.text('مادة الفيزياء'), findsOneWidget);
+    await tester.tap(find.text('مادة الفيزياء'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ذاكر مع توبي').first);
+    await tester.pumpAndSettle();
     expect(find.text('فتح الكتاب PDF'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

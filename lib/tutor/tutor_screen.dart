@@ -89,6 +89,7 @@ class TutorScreen extends StatefulWidget {
 enum _TutorView {
   catalog,
   collegeMajors,
+  secondaryCurriculum,
   primaryGradeSubjects,
   primarySubjectResources,
   workspace,
@@ -121,9 +122,11 @@ class _TutorScreenState extends State<TutorScreen> {
   SudanPrimaryCurriculum? _sudanCurriculum;
   bool _loadingCurriculum = false;
   int _selectedPrimaryGrade = 1;
+  String _selectedCurriculumStage = 'primary';
   String _selectedPrimarySubjectId = '';
   String _primaryResourceKindFilter = 'all';
   final _primarySearchController = TextEditingController();
+  final _secondarySearchController = TextEditingController();
   CurriculumResourceItem? _activeCurriculumItem;
   String _explainStyle = 'step_by_step';
   int _quizQuestionCount = 10;
@@ -181,6 +184,7 @@ class _TutorScreenState extends State<TutorScreen> {
     _majorSearchController.addListener(_handleTextChange);
     _customMajorController.addListener(_handleTextChange);
     _primarySearchController.addListener(_handleTextChange);
+    _secondarySearchController.addListener(_handleTextChange);
     _sudanCurriculum = SudanPrimaryCurriculumStore.instance.loadSync();
     if (widget.onGenerateQuiz == null && widget.onGenerateFlashcards == null) {
       _loadSudanPrimaryCurriculum();
@@ -222,8 +226,20 @@ class _TutorScreenState extends State<TutorScreen> {
     setState(() {
       _useManualPrimary = false;
       _activeCurriculumItem = item;
-      _primarySubjectController.text =
-          '${item.subjectLabel} — ${item.gradeLabel}';
+      _selectedCurriculumStage = item.stage;
+      if (item.stage == 'secondary') {
+        _level = 'intermediate';
+        final matchingSecondary = TutorCatalog.secondarySubjects.where(
+          (s) => s.id == item.subjectId,
+        );
+        if (matchingSecondary.isNotEmpty) {
+          _secondarySubjectId = matchingSecondary.first.id;
+        }
+      } else {
+        _level = 'beginner';
+        _primarySubjectController.text =
+            '${item.subjectLabel} — ${item.gradeLabel}';
+      }
       if (item.hasRag) {
         _activeRagDoc = {
           'doc_id': item.ragDocId,
@@ -555,11 +571,13 @@ class _TutorScreenState extends State<TutorScreen> {
     _majorSearchController.removeListener(_handleTextChange);
     _customMajorController.removeListener(_handleTextChange);
     _primarySearchController.removeListener(_handleTextChange);
+    _secondarySearchController.removeListener(_handleTextChange);
     _topicController.dispose();
     _primarySubjectController.dispose();
     _majorSearchController.dispose();
     _customMajorController.dispose();
     _primarySearchController.dispose();
+    _secondarySearchController.dispose();
     _answerController.dispose();
     if (_ownsPlayer) _player.dispose();
     super.dispose();
@@ -582,34 +600,46 @@ class _TutorScreenState extends State<TutorScreen> {
     );
   }
 
+  String _mapSubjectIdOrLabel(String value) {
+    final v = value.toLowerCase();
+    if (v == 'math' || v.contains('رياضيات')) return 'math';
+    if (v == 'english' || v.contains('إنجليز') || v.contains('انجليز')) {
+      return 'english';
+    }
+    if (v == 'physics' ||
+        v == 'chemistry' ||
+        v == 'biology' ||
+        v == 'science' ||
+        v.contains('علوم') ||
+        v.contains('فيزياء') ||
+        v.contains('كيمياء') ||
+        v.contains('أحياء')) {
+      return 'science';
+    }
+    if (v == 'cs' ||
+        v == 'ict' ||
+        v == 'coding' ||
+        v.contains('برمج') ||
+        v.contains('حاسوب')) {
+      return 'coding';
+    }
+    return 'general';
+  }
+
   String get _effectiveBackendSubject {
     if (_level == 'beginner') {
-      final manual = _primarySubjectController.text.trim();
-      if (manual.contains('رياضيات')) return 'math';
-      if (manual.contains('إنجليز') || manual.contains('انجليز')) {
-        return 'english';
-      }
-      if (manual.contains('علوم') ||
-          manual.contains('فيزياء') ||
-          manual.contains('كيمياء') ||
-          manual.contains('أحياء')) {
-        return 'science';
-      }
-      if (manual.contains('برمج') || manual.contains('حاسوب')) return 'coding';
-      return 'general';
+      return _mapSubjectIdOrLabel(_primarySubjectController.text.trim());
     }
     if (_level == 'advanced') {
       final custom = _customMajorController.text.trim();
       if (custom.isNotEmpty) return 'general';
       return _activeMajor.backendSubject;
     }
-    return switch (_activeSecondarySubject.id) {
-      'math' => 'math',
-      'english' => 'english',
-      'physics' || 'chemistry' || 'biology' => 'science',
-      'coding' => 'coding',
-      _ => 'general',
-    };
+    if (_activeCurriculumItem != null &&
+        _activeCurriculumItem!.stage == 'secondary') {
+      return _mapSubjectIdOrLabel(_activeCurriculumItem!.subjectId);
+    }
+    return _mapSubjectIdOrLabel(_activeSecondarySubject.id);
   }
 
   String get _effectiveSubjectLabel {
@@ -623,6 +653,10 @@ class _TutorScreenState extends State<TutorScreen> {
       return custom.isNotEmpty
           ? custom
           : TutorCatalog.majorLabel(_activeMajor, _en);
+    }
+    if (_activeCurriculumItem != null &&
+        _activeCurriculumItem!.stage == 'secondary') {
+      return '${_activeCurriculumItem!.subjectLabel} — ${_activeCurriculumItem!.gradeLabel}';
     }
     return TutorCatalog.subjectLabel(_activeSecondarySubject, _en);
   }
@@ -2197,6 +2231,8 @@ class _TutorScreenState extends State<TutorScreen> {
               _TutorView.workspace => _buildTutorWorkspaceView(
                   context, en, lesson, steps, phrases, accent),
               _TutorView.collegeMajors => _buildCollegeMajorsView(en, accent),
+              _TutorView.secondaryCurriculum =>
+                _buildSecondaryCurriculumView(en, accent),
               _TutorView.primaryGradeSubjects =>
                 _buildPrimaryGradeSubjectsView(en, accent),
               _TutorView.primarySubjectResources =>
@@ -2276,6 +2312,23 @@ class _TutorScreenState extends State<TutorScreen> {
             }),
           ),
         ] else if (_level == 'intermediate') ...[
+          if ((_sudanCurriculum?.secondaryGrades ?? const []).isNotEmpty) ...[
+            _TutorNavTile(
+              icon: Icons.auto_stories_rounded,
+              accent: const Color(0xFFA78BFA),
+              title: en
+                  ? 'Sudanese Curriculum — Secondary'
+                  : 'المنهج السوداني — المرحلة الثانوية',
+              subtitle: en
+                  ? '${_sudanCurriculum!.secondaryGrades.length} sections • ${_sudanCurriculum!.secondaryTotalItems} books, exams & Certificate'
+                  : '${_sudanCurriculum!.secondaryGrades.length} صفوف • ${_sudanCurriculum!.secondaryTotalItems} كتاباً وامتحاناً (${_sudanCurriculum!.secondaryIndexedRagCount} جاهز للمذاكرة)',
+              onTap: () => setState(() {
+                _selectedCurriculumStage = 'secondary';
+                _view = _TutorView.secondaryCurriculum;
+              }),
+            ),
+            const SizedBox(height: 10),
+          ],
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -2301,6 +2354,7 @@ class _TutorScreenState extends State<TutorScreen> {
               title: TutorCatalog.subjectLabel(sub, en),
               subtitle: en ? 'Tap to study & quiz' : 'اضغط لفتح الشرح والاختبار',
               onTap: () => setState(() {
+                _activeCurriculumItem = null;
                 _secondarySubjectId = sub.id;
                 _view = _TutorView.workspace;
               }),
@@ -2349,12 +2403,26 @@ class _TutorScreenState extends State<TutorScreen> {
     );
   }
 
-  List<Widget> _buildSudanPrimaryCatalogItems(bool en, Color accent) {
+  List<Widget> _buildStageCurriculumCatalogSection({
+    required bool en,
+    required Color accent,
+    required String stage,
+    required String bannerTitle,
+    required String searchHint,
+    required String gridTitle,
+    required TextEditingController searchController,
+    required List<CurriculumGradeGroup> grades,
+    required int totalItems,
+    required int indexedRagCount,
+  }) {
+    final query = searchController.text.trim();
     final cur = _sudanCurriculum;
-    final query = _primarySearchController.text.trim();
     final searchResults = cur != null && query.isNotEmpty
-        ? cur.search(query)
+        ? cur.searchStage(stage, query)
         : const <CurriculumResourceItem>[];
+    final isSec = stage == 'secondary';
+    final bannerColor =
+        isSec ? const Color(0xFFA78BFA) : const Color(0xFF38BDF8);
 
     return [
       Container(
@@ -2362,7 +2430,7 @@ class _TutorScreenState extends State<TutorScreen> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+              bannerColor.withValues(alpha: 0.16),
               accent.withValues(alpha: 0.08),
             ],
             begin: Alignment.topRight,
@@ -2370,7 +2438,7 @@ class _TutorScreenState extends State<TutorScreen> {
           ),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+            color: bannerColor.withValues(alpha: 0.35),
           ),
         ),
         child: Row(
@@ -2379,12 +2447,12 @@ class _TutorScreenState extends State<TutorScreen> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: const Color(0xFF0EA5E9).withValues(alpha: 0.2),
+                color: bannerColor.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(13),
               ),
-              child: const Icon(
-                Icons.school_rounded,
-                color: Color(0xFF38BDF8),
+              child: Icon(
+                isSec ? Icons.menu_book_rounded : Icons.school_rounded,
+                color: bannerColor,
                 size: 24,
               ),
             ),
@@ -2394,9 +2462,7 @@ class _TutorScreenState extends State<TutorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    en
-                        ? 'Sudanese Curriculum — Primary'
-                        : 'المنهج السوداني — المرحلة الابتدائية',
+                    bannerTitle,
                     style: const TextStyle(
                       color: GeminiPalette.textPrimary,
                       fontSize: 14.5,
@@ -2405,12 +2471,12 @@ class _TutorScreenState extends State<TutorScreen> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    cur != null && cur.totalItems > 0
+                    grades.isNotEmpty && totalItems > 0
                         ? (en
-                            ? '${cur.grades.length} grades • ${cur.totalItems} books, exams & summaries'
-                            : '${cur.grades.length} صفوف • ${cur.totalItems} كتاباً وامتحاناً وملخصاً (${cur.indexedRagCount} جاهز للمذاكرة الذكية)')
+                            ? '${grades.length} sections • $totalItems books, exams & summaries'
+                            : '${grades.length} صفوف • $totalItems كتاباً وامتحاناً وملخصاً ($indexedRagCount جاهز للمذاكرة الذكية)')
                         : (en
-                            ? 'Loading Sudanese primary curriculum...'
+                            ? 'Loading Sudanese curriculum library...'
                             : 'جارٍ تحميل مكتبة المنهج السوداني...'),
                     style: const TextStyle(
                       color: GeminiPalette.textSecondary,
@@ -2425,17 +2491,15 @@ class _TutorScreenState extends State<TutorScreen> {
       ),
       const SizedBox(height: 10),
       TextField(
-        controller: _primarySearchController,
+        controller: searchController,
         style: const TextStyle(color: GeminiPalette.textPrimary, fontSize: 13.5),
         decoration: InputDecoration(
-          hintText: en
-              ? 'Search primary books, exams, or worksheets...'
-              : 'ابحث في كتب وامتحانات الابتدائي...',
+          hintText: searchHint,
           prefixIcon: const Icon(Icons.search_rounded, size: 19),
           suffixIcon: query.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: () => _primarySearchController.clear(),
+                  onPressed: () => searchController.clear(),
                 )
               : null,
           filled: true,
@@ -2460,11 +2524,11 @@ class _TutorScreenState extends State<TutorScreen> {
             _buildCurriculumResourceCard(item, en),
             const SizedBox(height: 8),
           ],
-      ] else if (cur != null && cur.grades.isNotEmpty) ...[
+      ] else if (grades.isNotEmpty) ...[
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
-            en ? 'Choose Primary Grade' : 'اختر الصف الابتدائي',
+            gridTitle,
             style: const TextStyle(
               color: GeminiPalette.textSecondary,
               fontSize: 13,
@@ -2472,16 +2536,17 @@ class _TutorScreenState extends State<TutorScreen> {
             ),
           ),
         ),
-        for (var i = 0; i < cur.grades.length; i += 2) ...[
+        for (var i = 0; i < grades.length; i += 2) ...[
           Row(
             children: [
               Expanded(
-                child: _buildPrimaryGradeCard(cur.grades[i], en),
+                child: _buildPrimaryGradeCard(grades[i], en, stage: stage),
               ),
               const SizedBox(width: 8),
-              if (i + 1 < cur.grades.length)
+              if (i + 1 < grades.length)
                 Expanded(
-                  child: _buildPrimaryGradeCard(cur.grades[i + 1], en),
+                  child:
+                      _buildPrimaryGradeCard(grades[i + 1], en, stage: stage),
                 )
               else
                 const Spacer(),
@@ -2489,7 +2554,7 @@ class _TutorScreenState extends State<TutorScreen> {
           ),
           const SizedBox(height: 8),
         ],
-      ] else ...[
+      ] else if (!isSec) ...[
         for (final s in TutorCatalog.primarySubjectSuggestions) ...[
           _TutorNavTile(
             icon: Icons.menu_book_rounded,
@@ -2507,6 +2572,56 @@ class _TutorScreenState extends State<TutorScreen> {
           const SizedBox(height: 8),
         ],
       ],
+    ];
+  }
+
+  List<Widget> _buildSudanSecondaryCatalogItems(bool en, Color accent) {
+    final cur = _sudanCurriculum;
+    final secGrades = cur?.secondaryGrades ?? const <CurriculumGradeGroup>[];
+    if (secGrades.isEmpty) {
+      return const [];
+    }
+    return _buildStageCurriculumCatalogSection(
+      en: en,
+      accent: accent,
+      stage: 'secondary',
+      bannerTitle: en
+          ? 'Sudanese Curriculum — Secondary'
+          : 'المنهج السوداني — المرحلة الثانوية',
+      searchHint: en
+          ? 'Search secondary books, exams, or Sudanese Certificate...'
+          : 'ابحث في كتب وامتحانات الثانوي والشهادة السودانية...',
+      gridTitle: en
+          ? 'Choose Secondary Class / Certificate'
+          : 'اختر الصف الثانوي أو الشهادة السودانية',
+      searchController: _secondarySearchController,
+      grades: secGrades,
+      totalItems: cur?.secondaryTotalItems ?? 0,
+      indexedRagCount: cur?.secondaryIndexedRagCount ?? 0,
+    );
+  }
+
+  List<Widget> _buildSudanPrimaryCatalogItems(bool en, Color accent) {
+    final cur = _sudanCurriculum;
+    return [
+      ..._buildStageCurriculumCatalogSection(
+        en: en,
+        accent: accent,
+        stage: 'primary',
+        bannerTitle: en
+            ? 'Sudanese Curriculum — Primary & Basic'
+            : 'المنهج السوداني — المرحلة الابتدائية والأساس',
+        searchHint: en
+            ? 'Search basic/primary books, middle grades, or exams...'
+            : 'ابحث في كتب وامتحانات الابتدائي والمتوسط (الأساس)...',
+        gridTitle: en
+            ? 'Choose Primary / Basic Grade'
+            : 'اختر الصف (ابتدائي / أساس)',
+        searchController: _primarySearchController,
+        grades: cur?.grades ?? const <CurriculumGradeGroup>[],
+        totalItems: cur?.totalItems ?? 0,
+        indexedRagCount: cur?.indexedRagCount ?? 0,
+      ),
       const SizedBox(height: 4),
       _TutorNavTile(
         icon: Icons.edit_rounded,
@@ -2529,16 +2644,29 @@ class _TutorScreenState extends State<TutorScreen> {
         3 => const Color(0xFFFBBF24),
         4 => const Color(0xFFFB923C),
         5 => const Color(0xFFA78BFA),
-        _ => const Color(0xFFF472B6),
+        6 => const Color(0xFFF472B6),
+        7 => const Color(0xFF22D3EE),
+        8 => const Color(0xFF4ADE80),
+        9 => const Color(0xFF818CF8),
+        10 => const Color(0xFF38BDF8),
+        11 => const Color(0xFFA78BFA),
+        12 => const Color(0xFF34D399),
+        13 => const Color(0xFFF59E0B),
+        _ => const Color(0xFFF43F5E),
       };
 
-  Widget _buildPrimaryGradeCard(CurriculumGradeGroup g, bool en) {
+  Widget _buildPrimaryGradeCard(
+    CurriculumGradeGroup g,
+    bool en, {
+    String stage = 'primary',
+  }) {
     final color = _gradeAccent(g.grade);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () => setState(() {
+          _selectedCurriculumStage = stage;
           _selectedPrimaryGrade = g.grade;
           _view = _TutorView.primaryGradeSubjects;
         }),
@@ -2600,8 +2728,60 @@ class _TutorScreenState extends State<TutorScreen> {
     );
   }
 
+  Widget _buildSecondaryCurriculumView(bool en, Color accent) {
+    return ListView(
+      key: const ValueKey('secondary_curriculum_view'),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        widget.embedded ? 14 : 14,
+        18,
+        widget.embedded ? 104 : 28,
+      ),
+      children: [
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => setState(() => _view = _TutorView.catalog),
+              style: FilledButton.styleFrom(
+                backgroundColor: GeminiPalette.surfaceHigh,
+                foregroundColor: GeminiPalette.textPrimary,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(
+                en ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                size: 17,
+              ),
+              label: Text(en ? 'Secondary' : 'ثانوي'),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                en
+                    ? 'Sudanese Secondary Library'
+                    : 'مكتبة المنهج السوداني — ثانوي',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFA78BFA),
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ..._buildSudanSecondaryCatalogItems(en, accent),
+      ],
+    );
+  }
+
   Widget _buildPrimaryGradeSubjectsView(bool en, Color accent) {
-    final grade = _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
+    final grade = _sudanCurriculum?.gradeForStage(
+          _selectedCurriculumStage,
+          _selectedPrimaryGrade,
+        ) ??
+        _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
     if (grade == null) {
       return _buildTutorCatalogHub(context, en, accent);
     }
@@ -2617,7 +2797,10 @@ class _TutorScreenState extends State<TutorScreen> {
         Row(
           children: [
             FilledButton.tonalIcon(
-              onPressed: () => setState(() => _view = _TutorView.catalog),
+              onPressed: () => setState(() => _view =
+                  _selectedCurriculumStage == 'secondary'
+                      ? _TutorView.secondaryCurriculum
+                      : _TutorView.catalog),
               style: FilledButton.styleFrom(
                 backgroundColor: GeminiPalette.surfaceHigh,
                 foregroundColor: GeminiPalette.textPrimary,
@@ -2687,7 +2870,11 @@ class _TutorScreenState extends State<TutorScreen> {
   }
 
   Widget _buildPrimarySubjectResourcesView(bool en, Color accent) {
-    final grade = _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
+    final grade = _sudanCurriculum?.gradeForStage(
+          _selectedCurriculumStage,
+          _selectedPrimaryGrade,
+        ) ??
+        _sudanCurriculum?.gradeByNumber(_selectedPrimaryGrade);
     CurriculumSubjectGroup? subject;
     if (grade != null) {
       for (final s in grade.subjects) {
@@ -2884,7 +3071,8 @@ class _TutorScreenState extends State<TutorScreen> {
             ),
           ),
           if (item.gradeLabel.isNotEmpty &&
-              _primarySearchController.text.trim().isNotEmpty) ...[
+              (_primarySearchController.text.trim().isNotEmpty ||
+                  _secondarySearchController.text.trim().isNotEmpty)) ...[
             const SizedBox(height: 4),
             Text(
               '${item.gradeLabel} • ${item.subjectLabel}',
@@ -3234,36 +3422,38 @@ class _TutorScreenState extends State<TutorScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_level == 'beginner' && _activeCurriculumItem != null) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Chip(
-                      avatar: Icon(
-                        Icons.menu_book_rounded,
-                        size: 16,
-                        color: _activeCurriculumItem!.kindAccent,
+              if (_level == 'beginner' || _level == 'intermediate') ...[
+                if (_activeCurriculumItem != null) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Chip(
+                        avatar: Icon(
+                          Icons.menu_book_rounded,
+                          size: 16,
+                          color: _activeCurriculumItem!.kindAccent,
+                        ),
+                        label: Text(
+                          _activeCurriculumItem!.title,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      label: Text(
-                        _activeCurriculumItem!.title,
-                        overflow: TextOverflow.ellipsis,
+                      ActionChip(
+                        avatar: const Icon(
+                          Icons.picture_as_pdf_rounded,
+                          size: 16,
+                          color: Color(0xFFF43F5E),
+                        ),
+                        label: Text(en ? 'Open Book PDF' : 'فتح الكتاب PDF'),
+                        onPressed: () =>
+                            _openCurriculumPdf(_activeCurriculumItem!),
                       ),
-                    ),
-                    ActionChip(
-                      avatar: const Icon(
-                        Icons.picture_as_pdf_rounded,
-                        size: 16,
-                        color: Color(0xFFF43F5E),
-                      ),
-                      label: Text(en ? 'Open Book PDF' : 'فتح الكتاب PDF'),
-                      onPressed: () =>
-                          _openCurriculumPdf(_activeCurriculumItem!),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
               ],
               if (_level == 'beginner' && _useManualPrimary) ...[
                 _buildPrimaryManualSubjectInput(),

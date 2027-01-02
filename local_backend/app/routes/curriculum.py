@@ -11,7 +11,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from ..curriculum_store import (
     get_curriculum_item,
     get_curriculum_item_excerpts,
+    get_sudan_full_catalog,
     get_sudan_primary_catalog,
+    get_sudan_secondary_catalog,
     resolve_local_pdf_path,
 )
 
@@ -20,12 +22,12 @@ router = APIRouter(prefix="/curriculum", tags=["curriculum"])
 
 @router.get("/sudan/primary")
 def list_sudan_primary(
-    grade: int | None = Query(default=None, ge=1, le=6),
+    grade: int | None = Query(default=None, ge=1, le=9),
     subject: str | None = Query(default=None, max_length=60),
     kind: str | None = Query(default=None, max_length=30),
     q: str | None = Query(default=None, max_length=120),
 ) -> dict[str, Any]:
-    """Returns the structured Sudanese Primary (Grades 1-6) curriculum catalog."""
+    """Returns the structured Sudanese Primary & Basic (Grades 1-9) curriculum catalog."""
     return get_sudan_primary_catalog(
         grade=grade,
         subject_id=subject,
@@ -34,6 +36,41 @@ def list_sudan_primary(
     )
 
 
+@router.get("/sudan/secondary")
+def list_sudan_secondary(
+    grade: int | None = Query(default=None, ge=10, le=14),
+    subject: str | None = Query(default=None, max_length=60),
+    kind: str | None = Query(default=None, max_length=30),
+    q: str | None = Query(default=None, max_length=120),
+) -> dict[str, Any]:
+    """Returns the structured Sudanese Secondary (Grades 1-3 Secondary + Certificate) catalog."""
+    return get_sudan_secondary_catalog(
+        grade=grade,
+        subject_id=subject,
+        kind=kind,
+        q=q,
+    )
+
+
+@router.get("/sudan/catalog")
+def list_sudan_catalog(
+    stage: str = Query(default="all", pattern="^(all|primary|secondary)$"),
+    grade: int | None = Query(default=None, ge=1, le=14),
+    subject: str | None = Query(default=None, max_length=60),
+    kind: str | None = Query(default=None, max_length=30),
+    q: str | None = Query(default=None, max_length=120),
+) -> dict[str, Any]:
+    """Returns the unified stage-sorted Sudanese curriculum catalog (primary + secondary)."""
+    return get_sudan_full_catalog(
+        stage=stage,
+        grade=grade,
+        subject_id=subject,
+        kind=kind,
+        q=q,
+    )
+
+
+@router.get("/sudan/items/{item_id}")
 @router.get("/sudan/primary/items/{item_id}")
 def get_sudan_primary_item(item_id: str) -> dict[str, Any]:
     item = get_curriculum_item(item_id)
@@ -45,6 +82,7 @@ def get_sudan_primary_item(item_id: str) -> dict[str, Any]:
     }
 
 
+@router.get("/sudan/items/{item_id}/pdf")
 @router.get("/sudan/primary/items/{item_id}/pdf")
 async def stream_sudan_primary_pdf(item_id: str):
     """Serves a cataloged Sudanese Primary PDF (local disk if synced, else proxied by catalog ID)."""

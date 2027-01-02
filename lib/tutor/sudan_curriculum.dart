@@ -9,6 +9,7 @@ class CurriculumResourceItem {
   const CurriculumResourceItem({
     required this.id,
     required this.ragDocId,
+    this.stage = 'primary',
     required this.grade,
     required this.gradeLabel,
     required this.subjectId,
@@ -27,6 +28,8 @@ class CurriculumResourceItem {
 
   final String id;
   final String ragDocId;
+  /// 'primary' (Basic/Primary 1-9) | 'secondary' (Secondary 10-14)
+  final String stage;
   final int grade;
   final String gradeLabel;
   final String subjectId;
@@ -45,10 +48,15 @@ class CurriculumResourceItem {
 
   factory CurriculumResourceItem.fromJson(Map<String, dynamic> json) {
     final rawTopics = json['topics'];
+    final gradeVal = (json['grade'] as num?)?.toInt() ?? 1;
+    final rawStage = '${json['stage'] ?? ''}'.trim();
     return CurriculumResourceItem(
       id: '${json['id'] ?? ''}',
       ragDocId: '${json['rag_doc_id'] ?? ''}',
-      grade: (json['grade'] as num?)?.toInt() ?? 1,
+      stage: rawStage.isNotEmpty
+          ? rawStage
+          : (gradeVal >= 10 ? 'secondary' : 'primary'),
+      grade: gradeVal,
       gradeLabel: '${json['grade_label'] ?? ''}',
       subjectId: '${json['subject_id'] ?? ''}',
       subjectLabel: '${json['subject_label'] ?? ''}',
@@ -107,32 +115,57 @@ class CurriculumSubjectGroup {
 
   IconData get icon {
     if (id == 'math' || label.contains('رياضيات')) return Icons.functions_rounded;
+    if (id == 'physics' || label.contains('فيزياء')) return Icons.bolt_rounded;
+    if (id == 'chemistry' || label.contains('كيمياء')) return Icons.science_rounded;
+    if (id == 'biology' || label.contains('أحياء') || label.contains('احياء')) {
+      return Icons.biotech_rounded;
+    }
+    if (id == 'engineering' || label.contains('هندسي')) {
+      return Icons.architecture_rounded;
+    }
+    if (id == 'cs' || id == 'ict' || label.contains('حاسوب') || label.contains('تكنولوجيا')) {
+      return Icons.computer_rounded;
+    }
     if (id == 'arabic' || label.contains('عربي')) return Icons.menu_book_rounded;
     if (id == 'english' || label.contains('انجليز') || label.contains('إنجليز')) {
       return Icons.translate_rounded;
     }
+    if (id == 'french' || label.contains('فرنسي')) return Icons.language_rounded;
     if (id == 'science' || label.contains('علوم')) return Icons.science_rounded;
-    if (id == 'islamic' || label.contains('إسلام') || label.contains('اسلام')) {
+    if (id == 'islamic' || id == 'quran' || label.contains('إسلام') || label.contains('اسلام') || label.contains('قرآن')) {
       return Icons.auto_stories_rounded;
     }
     if (id == 'history' || label.contains('تاريخ')) {
       return Icons.account_balance_rounded;
     }
     if (id == 'geography' || label.contains('جغرافيا')) return Icons.public_rounded;
-    if (id == 'ict' || label.contains('تكنولوجيا')) return Icons.computer_rounded;
-    if (id == 'art' || label.contains('فني')) return Icons.palette_rounded;
+    if (id == 'art' || label.contains('فني') || label.contains('فنون')) {
+      return Icons.palette_rounded;
+    }
+    if (id == 'tech' || label.contains('تقنية')) return Icons.build_rounded;
+    if (id == 'civics' || label.contains('وطنية')) return Icons.flag_rounded;
+    if (id == 'family' || label.contains('أسرية')) return Icons.home_work_rounded;
+    if (id == 'military' || label.contains('عسكرية')) return Icons.shield_rounded;
+    if (id == 'entrepreneurship' || label.contains('ريادة')) {
+      return Icons.lightbulb_rounded;
+    }
     return Icons.school_rounded;
   }
 
   Color get accent {
     if (id == 'math') return const Color(0xFF60A5FA);
+    if (id == 'physics') return const Color(0xFFC58AF9);
+    if (id == 'chemistry') return const Color(0xFF34D399);
+    if (id == 'biology') return const Color(0xFF4ADE80);
+    if (id == 'engineering') return const Color(0xFFF59E0B);
+    if (id == 'cs' || id == 'ict') return const Color(0xFF818CF8);
     if (id == 'arabic') return const Color(0xFFFBBF24);
     if (id == 'english') return const Color(0xFF34D399);
+    if (id == 'french') return const Color(0xFFF472B6);
     if (id == 'science') return const Color(0xFF22D3EE);
-    if (id == 'islamic') return const Color(0xFFF472B6);
+    if (id == 'islamic' || id == 'quran') return const Color(0xFFF472B6);
     if (id == 'history') return const Color(0xFFFB923C);
     if (id == 'geography') return const Color(0xFF4ADE80);
-    if (id == 'ict') return const Color(0xFF818CF8);
     if (id == 'art') return const Color(0xFFE879F9);
     return const Color(0xFFFDD663);
   }
@@ -186,15 +219,22 @@ class SudanPrimaryCurriculum {
     required this.totalItems,
     required this.indexedRagCount,
     required this.grades,
+    this.secondaryTotalItems = 0,
+    this.secondaryIndexedRagCount = 0,
+    this.secondaryGrades = const [],
   });
 
   final String sourceUrl;
   final int totalItems;
   final int indexedRagCount;
   final List<CurriculumGradeGroup> grades;
+  final int secondaryTotalItems;
+  final int secondaryIndexedRagCount;
+  final List<CurriculumGradeGroup> secondaryGrades;
 
   factory SudanPrimaryCurriculum.fromJson(Map<String, dynamic> json) {
     final rawGrades = json['grades'];
+    final rawSecondaryGrades = json['secondary_grades'];
     return SudanPrimaryCurriculum(
       sourceUrl: '${json['source_url'] ?? ''}',
       totalItems: (json['total_items'] as num?)?.toInt() ?? 0,
@@ -205,21 +245,43 @@ class SudanPrimaryCurriculum {
               .map(CurriculumGradeGroup.fromJson)
               .toList(growable: false)
           : const [],
+      secondaryTotalItems:
+          (json['secondary_total_items'] as num?)?.toInt() ?? 0,
+      secondaryIndexedRagCount:
+          (json['secondary_indexed_rag_count'] as num?)?.toInt() ?? 0,
+      secondaryGrades: rawSecondaryGrades is List
+          ? rawSecondaryGrades
+              .whereType<Map<String, dynamic>>()
+              .map(CurriculumGradeGroup.fromJson)
+              .toList(growable: false)
+          : const [],
     );
   }
 
-  CurriculumGradeGroup? gradeByNumber(int grade) {
-    for (final g in grades) {
+  List<CurriculumGradeGroup> gradesForStage(String stage) =>
+      stage == 'secondary' ? secondaryGrades : grades;
+
+  CurriculumGradeGroup? gradeByNumber(int grade) =>
+      gradeForStage('primary', grade) ?? gradeForStage('secondary', grade);
+
+  CurriculumGradeGroup? gradeForStage(String stage, int grade) {
+    for (final g in gradesForStage(stage)) {
       if (g.grade == grade) return g;
     }
     return null;
   }
 
-  List<CurriculumResourceItem> search(String query) {
+  List<CurriculumResourceItem> search(String query) =>
+      searchStage('primary', query);
+
+  List<CurriculumResourceItem> searchSecondary(String query) =>
+      searchStage('secondary', query);
+
+  List<CurriculumResourceItem> searchStage(String stage, String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const [];
     final out = <CurriculumResourceItem>[];
-    for (final g in grades) {
+    for (final g in gradesForStage(stage)) {
       for (final s in g.subjects) {
         for (final it in s.items) {
           final hay =
@@ -275,7 +337,7 @@ class SudanPrimaryCurriculumStore {
 
   void _refreshFromBackendSilently() {
     LocalApiClient.instance
-        .request('GET', '/curriculum/sudan/primary')
+        .request('GET', '/curriculum/sudan/catalog?stage=all')
         .then((res) {
       if ((res['total_items'] as num?)?.toInt() != null &&
           (res['total_items'] as num).toInt() > 0) {
